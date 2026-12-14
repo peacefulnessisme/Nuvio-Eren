@@ -3973,11 +3973,13 @@ private class ExoMediaInfoCache {
 private data class AnimeToggles(
     val androidAnimeUpscaleEnabled: Boolean,
     val androidAnimeLineSharpenEnabled: Boolean,
+    val animePresetIndex: Int,
 )
 
 private fun PlayerSettingsUiState.animeToggles() = AnimeToggles(
     androidAnimeUpscaleEnabled = androidAnimeUpscaleEnabled,
     androidAnimeLineSharpenEnabled = androidAnimeLineSharpenEnabled,
+    animePresetIndex = animePresetIndex,
 )
 
 @Composable
