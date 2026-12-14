@@ -613,13 +613,24 @@ object TraktAuthRepository : TrackingAuthProvider {
             return@withLock true
         }
 
-        val body = json.encodeToString(
-            TraktRefreshTokenRequest(
-                refreshToken = refreshToken,
-                clientId = TraktConfig.CLIENT_ID,
-                redirectUri = TraktConfig.REDIRECT_URI,
-            ),
-        )
+        val body = if (TraktConfig.CLIENT_SECRET.isNotBlank()) {
+            json.encodeToString(
+                TraktRefreshTokenWithSecretRequest(
+                    refreshToken = refreshToken,
+                    clientId = TraktConfig.CLIENT_ID,
+                    clientSecret = TraktConfig.CLIENT_SECRET,
+                    redirectUri = TraktConfig.REDIRECT_URI,
+                ),
+            )
+        } else {
+            json.encodeToString(
+                TraktRefreshTokenRequest(
+                    refreshToken = refreshToken,
+                    clientId = TraktConfig.CLIENT_ID,
+                    redirectUri = TraktConfig.REDIRECT_URI,
+                ),
+            )
+        }
 
         val response = runCatching {
             httpRequestRaw(
@@ -902,6 +913,15 @@ private data class TraktAuthorizationCodeRequest(
 private data class TraktRefreshTokenRequest(
     @SerialName("refresh_token") val refreshToken: String,
     @SerialName("client_id") val clientId: String,
+    @SerialName("redirect_uri") val redirectUri: String,
+    @SerialName("grant_type") val grantType: String = "refresh_token",
+)
+
+@Serializable
+private data class TraktRefreshTokenWithSecretRequest(
+    @SerialName("refresh_token") val refreshToken: String,
+    @SerialName("client_id") val clientId: String,
+    @SerialName("client_secret") val clientSecret: String,
     @SerialName("redirect_uri") val redirectUri: String,
     @SerialName("grant_type") val grantType: String = "refresh_token",
 )
