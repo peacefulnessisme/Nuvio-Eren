@@ -38,9 +38,23 @@ jobs:
           git remote add upstream https://github.com/luqmanfadlli/NuvioMobile-Enhanced.git
           git fetch upstream enhanced
 
-      - name: Merge upstream changes
+      - name: Merge upstream changes (keep Nuvio Eren README)
         run: |
-          git merge --no-edit upstream/enhanced
+          if git merge --no-edit upstream/enhanced; then
+            echo "Merge completed without conflicts."
+          else
+            conflicts="$(git diff --name-only --diff-filter=U)"
+            if [ "$conflicts" = "README.md" ]; then
+              echo "Only README.md conflicts; keeping the Nuvio Eren version."
+              git checkout --ours -- README.md
+              git add README.md
+              git commit --no-edit
+            else
+              echo "Merge has conflicts beyond README.md; stopping without pushing."
+              printf '%s\n' "$conflicts"
+              exit 1
+            fi
+          fi
 
       - name: Push updated enhanced branch
         run: |
