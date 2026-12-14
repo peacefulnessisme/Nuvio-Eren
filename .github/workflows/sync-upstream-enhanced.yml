@@ -1,0 +1,47 @@
+name: Sync Nuvio Enhanced into Nuvio Eren
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirm merging luqmanfadlli/NuvioMobile-Enhanced:enhanced into this repository's enhanced branch
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-enhanced
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge upstream enhanced into Nuvio Eren
+    if: inputs.confirm
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Nuvio Eren enhanced branch
+        uses: actions/checkout@v4
+        with:
+          ref: enhanced
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch Nuvio Enhanced
+        run: |
+          git remote add upstream https://github.com/luqmanfadlli/NuvioMobile-Enhanced.git
+          git fetch upstream enhanced
+
+      - name: Merge upstream changes
+        run: |
+          git merge --no-edit upstream/enhanced
+
+      - name: Push updated enhanced branch
+        run: |
+          git push origin HEAD:enhanced
