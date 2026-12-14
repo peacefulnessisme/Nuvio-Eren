@@ -6,6 +6,14 @@ import kotlin.test.assertEquals
 class TraktAuthRepositoryTest {
 
     @Test
+    fun `PKCE challenge matches the RFC 7636 S256 example`() {
+        assertEquals(
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            traktPkceCodeChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+        )
+    }
+
+    @Test
     fun `HTTP 400 permanently invalidates a rejected refresh token`() {
         assertEquals(
             TraktTokenRefreshResponseAction.INVALIDATE,

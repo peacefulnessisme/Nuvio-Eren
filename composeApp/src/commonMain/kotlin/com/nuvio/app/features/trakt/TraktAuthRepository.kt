@@ -5,6 +5,7 @@ import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.addons.httpPostJsonWithHeaders
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfilePinCrypto
 import com.nuvio.app.features.tracking.TrackingAuthProvider
 import com.nuvio.app.features.tracking.TrackingCapability
 import com.nuvio.app.features.tracking.TrackingProviderDescriptor
@@ -33,7 +34,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlin.random.Random
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.StringResource
@@ -131,7 +131,9 @@ object TraktAuthRepository : TrackingAuthProvider {
         return _uiState.value
     }
 
-    fun hasRequiredCredentials(): Boolean =
+    fun hasRequiredCredentials(): Boolean = TraktConfig.CLIENT_ID.isNotBlank()
+
+    private fun hasDeviceFlowCredentials(): Boolean =
         TraktConfig.CLIENT_ID.isNotBlank() && TraktConfig.CLIENT_SECRET.isNotBlank()
 
     internal fun selectedAuthenticationMethod(profileId: Int = ProfileRepository.activeProfileId): TraktAuthenticationMethod {
@@ -171,8 +173,10 @@ object TraktAuthRepository : TrackingAuthProvider {
         return when (authenticationMethod) {
             TraktAuthenticationMethod.BROWSER_REDIRECT -> {
                 val oauthState = generateOauthState()
+                val codeVerifier = generateCodeVerifier()
                 authState = authState.copy(
                     pendingAuthorizationState = oauthState,
+                    pendingAuthorizationCodeVerifier = codeVerifier,
                     pendingAuthorizationStartedAtMillis = TraktPlatformClock.nowEpochMs(),
                 )
                 persist(profileId)
@@ -180,19 +184,24 @@ object TraktAuthRepository : TrackingAuthProvider {
                     statusMessage = localizedString(Res.string.trakt_complete_sign_in_browser),
                     errorMessage = null,
                 )
-                buildAuthorizationUrl(oauthState)
+                buildAuthorizationUrl(oauthState, codeVerifier)
             }
 
             TraktAuthenticationMethod.DEVICE_CODE -> {
-                publish(
-                    isLoading = true,
-                    statusMessage = localizedString(Res.string.trakt_device_request_code),
-                    errorMessage = null,
-                )
-                scope.launch {
-                    startDeviceAuthorization(profileId)
+                if (!hasDeviceFlowCredentials()) {
+                    publish(errorMessage = localizedString(Res.string.trakt_missing_credentials))
+                    null
+                } else {
+                    publish(
+                        isLoading = true,
+                        statusMessage = localizedString(Res.string.trakt_device_request_code),
+                        errorMessage = null,
+                    )
+                    scope.launch {
+                        startDeviceAuthorization(profileId)
+                    }
+                    null
                 }
-                null
             }
         }
     }
@@ -201,7 +210,8 @@ object TraktAuthRepository : TrackingAuthProvider {
         ensureLoaded(profileId)
         val pendingState = authState.pendingAuthorizationState ?: return null
         if (pendingState.startsWith(DEVICE_CODE_PREFIX)) return ACTIVATE_URL
-        return buildAuthorizationUrl(pendingState)
+        val codeVerifier = authState.pendingAuthorizationCodeVerifier ?: return null
+        return buildAuthorizationUrl(pendingState, codeVerifier)
     }
 
     internal fun pendingDeviceUserCode(profileId: Int = ProfileRepository.activeProfileId): String? {
@@ -484,15 +494,31 @@ object TraktAuthRepository : TrackingAuthProvider {
             return
         }
 
-        exchangeAuthorizationCode(code, profileId)
+        val codeVerifier = authState.pendingAuthorizationCodeVerifier
+            ?.takeIf { it.isNotBlank() }
+        if (codeVerifier == null) {
+            clearPendingAuthorization()
+            persist(profileId)
+            publish(
+                isLoading = false,
+                errorMessage = localizedString(Res.string.trakt_invalid_callback_state),
+            )
+            return
+        }
+
+        exchangeAuthorizationCode(code, codeVerifier, profileId)
     }
 
-    private suspend fun exchangeAuthorizationCode(code: String, profileId: Int = currentProfileId) {
+    private suspend fun exchangeAuthorizationCode(
+        code: String,
+        codeVerifier: String,
+        profileId: Int = currentProfileId,
+    ) {
         val body = json.encodeToString(
             TraktAuthorizationCodeRequest(
                 code = code,
                 clientId = TraktConfig.CLIENT_ID,
-                clientSecret = TraktConfig.CLIENT_SECRET,
+                codeVerifier = codeVerifier,
                 redirectUri = TraktConfig.REDIRECT_URI,
             ),
         )
@@ -533,6 +559,7 @@ object TraktAuthRepository : TrackingAuthProvider {
             createdAt = parsed.createdAt,
             expiresIn = parsed.expiresIn,
             pendingAuthorizationState = null,
+            pendingAuthorizationCodeVerifier = null,
             pendingAuthorizationStartedAtMillis = null,
         )
         persist(profileId)
@@ -548,7 +575,7 @@ object TraktAuthRepository : TrackingAuthProvider {
         publish(isLoading = true, errorMessage = null)
 
         val token = authState.accessToken?.takeIf { it.isNotBlank() }
-        if (!token.isNullOrBlank() && hasRequiredCredentials()) {
+        if (!token.isNullOrBlank() && TraktConfig.CLIENT_SECRET.isNotBlank()) {
             val body = json.encodeToString(
                 TraktRevokeRequest(
                     token = token,
@@ -590,7 +617,6 @@ object TraktAuthRepository : TrackingAuthProvider {
             TraktRefreshTokenRequest(
                 refreshToken = refreshToken,
                 clientId = TraktConfig.CLIENT_ID,
-                clientSecret = TraktConfig.CLIENT_SECRET,
                 redirectUri = TraktConfig.REDIRECT_URI,
             ),
         )
@@ -684,6 +710,7 @@ object TraktAuthRepository : TrackingAuthProvider {
     private fun clearPendingAuthorization() {
         authState = authState.copy(
             pendingAuthorizationState = null,
+            pendingAuthorizationCodeVerifier = null,
             pendingAuthorizationStartedAtMillis = null,
         )
     }
@@ -785,19 +812,18 @@ object TraktAuthRepository : TrackingAuthProvider {
         )
     }
 
-    private fun buildAuthorizationUrl(state: String): String {
+    private fun buildAuthorizationUrl(state: String, codeVerifier: String): String {
         val responseType = "code"
         val encodedClientId = TraktConfig.CLIENT_ID.encodeURLParameter()
         val encodedRedirectUri = TraktConfig.REDIRECT_URI.encodeURLParameter()
         val encodedState = state.encodeURLParameter()
-        return "$AUTHORIZE_URL?response_type=$responseType&client_id=$encodedClientId&redirect_uri=$encodedRedirectUri&state=$encodedState"
+        val codeChallenge = traktPkceCodeChallenge(codeVerifier).encodeURLParameter()
+        return "$AUTHORIZE_URL?response_type=$responseType&client_id=$encodedClientId&redirect_uri=$encodedRedirectUri&state=$encodedState&code_challenge=$codeChallenge&code_challenge_method=S256"
     }
 
-    private fun generateOauthState(): String {
-        val nowPart = TraktPlatformClock.nowEpochMs().toString(16)
-        val randomPart = Random.nextLong().toULong().toString(16)
-        return "$nowPart$randomPart"
-    }
+    private fun generateOauthState(): String = base64UrlNoPadding(ProfilePinCrypto.secureRandomBytes(16))
+
+    private fun generateCodeVerifier(): String = base64UrlNoPadding(ProfilePinCrypto.secureRandomBytes(32))
 
     private fun isTokenExpiredOrExpiring(state: TraktAuthState): Boolean {
         val createdAt = state.createdAt ?: return true
@@ -867,7 +893,7 @@ private data class TraktDeviceTokenRequest(
 private data class TraktAuthorizationCodeRequest(
     @SerialName("code") val code: String,
     @SerialName("client_id") val clientId: String,
-    @SerialName("client_secret") val clientSecret: String,
+    @SerialName("code_verifier") val codeVerifier: String,
     @SerialName("redirect_uri") val redirectUri: String,
     @SerialName("grant_type") val grantType: String = "authorization_code",
 )
@@ -876,7 +902,6 @@ private data class TraktAuthorizationCodeRequest(
 private data class TraktRefreshTokenRequest(
     @SerialName("refresh_token") val refreshToken: String,
     @SerialName("client_id") val clientId: String,
-    @SerialName("client_secret") val clientSecret: String,
     @SerialName("redirect_uri") val redirectUri: String,
     @SerialName("grant_type") val grantType: String = "refresh_token",
 )
@@ -912,3 +937,29 @@ private data class TraktUserDto(
 private data class TraktUserIdsDto(
     val slug: String? = null,
 )
+
+internal fun traktPkceCodeChallenge(codeVerifier: String): String {
+    val hashHex = ProfilePinCrypto.sha256Hex(codeVerifier)
+    val hashBytes = ByteArray(hashHex.length / 2) { index ->
+        hashHex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+    }
+    return base64UrlNoPadding(hashBytes)
+}
+
+private fun base64UrlNoPadding(bytes: ByteArray): String {
+    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    return buildString {
+        var index = 0
+        while (index < bytes.size) {
+            val first = bytes[index].toInt() and 0xff
+            val second = if (index + 1 < bytes.size) bytes[index + 1].toInt() and 0xff else 0
+            val third = if (index + 2 < bytes.size) bytes[index + 2].toInt() and 0xff else 0
+
+            append(alphabet[first ushr 2])
+            append(alphabet[((first and 0x03) shl 4) or (second ushr 4)])
+            if (index + 1 < bytes.size) append(alphabet[((second and 0x0f) shl 2) or (third ushr 6)])
+            if (index + 2 < bytes.size) append(alphabet[third and 0x3f])
+            index += 3
+        }
+    }
+}
