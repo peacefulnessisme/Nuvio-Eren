@@ -1,6 +1,8 @@
 package com.nuvio.app.core.ui
 
 import com.nuvio.app.core.ui.background.appGlassBackdrop
+import com.nuvio.app.core.ui.glass.ambientLiquidGlass
+import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -54,14 +56,31 @@ fun DialogSurface(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val liquidGlassActive = isLiquidGlassSupported()
+    val dialogModifier = modifier
+        .fillMaxWidth()
+        .widthIn(max = tokens.components.dialogMaxWidth)
+        .then(
+            if (liquidGlassActive) {
+                Modifier.ambientLiquidGlass(
+                    shape = tokens.shapes.dialog,
+                    tint = tokens.colors.surfaceDialog.copy(alpha = 0.58f),
+                    fallback = tokens.colors.surfaceDialog,
+                    blurRadius = 22.dp,
+                    refractionHeight = 14.dp,
+                    refractionAmount = 20.dp,
+                    withVibrancy = true,
+                    withHighlight = true,
+                )
+            } else {
+                Modifier.appGlassBackdrop(tokens.shapes.dialog)
+            },
+        )
     BasicAlertDialog(onDismissRequest = onDismissRequest, properties = properties) {
         Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .widthIn(max = tokens.components.dialogMaxWidth)
-                .appGlassBackdrop(tokens.shapes.dialog),
+            modifier = dialogModifier,
             shape = tokens.shapes.dialog,
-            color = tokens.colors.surfaceDialog,
+            color = if (liquidGlassActive) androidx.compose.ui.graphics.Color.Transparent else tokens.colors.surfaceDialog,
             contentColor = tokens.colors.textPrimary,
             border = BorderStroke(tokens.borders.thin, SurfaceEdge),
         ) {
