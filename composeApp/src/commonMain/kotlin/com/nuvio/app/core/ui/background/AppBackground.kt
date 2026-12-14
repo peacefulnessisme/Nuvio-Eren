@@ -57,6 +57,9 @@ import com.nuvio.app.core.ui.LocalNuvioThemeTokens
 import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioThemeTokens
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
+import com.nuvio.app.core.ui.glass.nuvioBackdropSource
+import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.features.details.components.loadedBackdropImageBitmap
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -127,6 +130,9 @@ internal fun AppBackgroundHost(content: @Composable () -> Unit) {
     val baseScheme = MaterialTheme.colorScheme
     val geometry = remember { AppBackgroundGeometry() }
     val blurred = rememberBlurredBackground(model)
+    // Keep a stable backdrop source behind the app content. Liquid Glass surfaces
+    // must not depend on a user-selected wallpaper being present.
+    val liquidGlassBackdrop = rememberNuvioBackdrop()
 
     val hasImage = model != null
     val tokens = remember(baseTokens, hasImage, glassStyle) { baseTokens.withAppBackground(hasImage, glassStyle) }
@@ -160,27 +166,42 @@ internal fun AppBackgroundHost(content: @Composable () -> Unit) {
                 geometry.size = it.size
             },
     ) {
-        if (model != null && suspendCount == 0) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(baseTokens.colors.background),
-            ) {
-                NuvioAsyncImage(
-                    imageUrl = model,
-                    contentDescription = "",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    animateIfPossible = true,
-                )
+        // Capture only the true app background, never the foreground glass surfaces.
+        // This prevents backdrop feedback while providing a valid source without wallpaper.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .nuvioBackdropSource(liquidGlassBackdrop),
+        ) {
+            if (model != null && suspendCount == 0) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = dim)),
+                        .background(baseTokens.colors.background),
+                ) {
+                    NuvioAsyncImage(
+                        imageUrl = model,
+                        contentDescription = "",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        animateIfPossible = true,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = dim)),
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(baseTokens.colors.background),
                 )
             }
         }
         CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides liquidGlassBackdrop,
             LocalNuvioThemeTokens provides tokens,
             LocalAppGlass provides glass,
             LocalAppBackgroundActive provides hasImage,
