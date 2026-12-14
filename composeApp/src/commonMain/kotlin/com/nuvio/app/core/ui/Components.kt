@@ -7,6 +7,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Stable
 import com.nuvio.app.core.ui.background.appBackgroundCover
 import com.nuvio.app.core.ui.background.appGlassBackdrop
+import com.nuvio.app.core.ui.glass.ambientLiquidGlass
+import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -171,9 +173,26 @@ fun NuvioSurfaceCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val liquidGlassActive = isLiquidGlassSupported()
+    val cardModifier = modifier.fillMaxWidth().then(
+        if (liquidGlassActive) {
+            Modifier.ambientLiquidGlass(
+                shape = tokens.shapes.card,
+                tint = tokens.colors.surface.copy(alpha = 0.58f),
+                fallback = tokens.colors.surface,
+                blurRadius = 18.dp,
+                refractionHeight = 12.dp,
+                refractionAmount = 18.dp,
+                withVibrancy = true,
+                withHighlight = true,
+            )
+        } else {
+            Modifier.appGlassBackdrop(tokens.shapes.card)
+        },
+    )
     Surface(
-        modifier = modifier.fillMaxWidth().appGlassBackdrop(tokens.shapes.card),
-        color = tokens.colors.surface,
+        modifier = cardModifier,
+        color = if (liquidGlassActive) Color.Transparent else tokens.colors.surface,
         shape = tokens.shapes.card,
         tonalElevation = tonalElevation.dp,
         shadowElevation = tokens.elevation.flat,
@@ -355,12 +374,26 @@ fun NuvioBackButton(
     hiddenUnderNativeNavigation: Boolean = true,
 ) {
     if (hiddenUnderNativeNavigation && LocalUseNativeNavigation.current && !LocalNativeNavigationBarHidden.current) return
+    val liquidGlassActive = isLiquidGlassSupported()
 
     Box(
         modifier = modifier
             .size(buttonSize)
             .clip(shape)
-            .background(containerColor)
+            .then(
+                if (liquidGlassActive) {
+                    Modifier.ambientLiquidGlass(
+                        shape = shape,
+                        tint = containerColor.copy(alpha = 0.58f),
+                        fallback = containerColor,
+                        blurRadius = 12.dp,
+                        refractionHeight = 8.dp,
+                        refractionAmount = 12.dp,
+                    )
+                } else {
+                    Modifier.background(containerColor, shape)
+                },
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -429,10 +462,24 @@ fun NuvioInputField(
     containerColor: Color = MaterialTheme.nuvio.colors.surfaceCard,
 ) {
     val tokens = MaterialTheme.nuvio
+    val liquidGlassActive = isLiquidGlassSupported()
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(
+            if (liquidGlassActive) {
+                Modifier.ambientLiquidGlass(
+                    shape = shape,
+                    tint = containerColor.copy(alpha = 0.56f),
+                    fallback = containerColor,
+                    blurRadius = 14.dp,
+                    refractionHeight = 8.dp,
+                    refractionAmount = 12.dp,
+                )
+            } else {
+                Modifier
+            },
+        ),
         singleLine = true,
         shape = shape,
         placeholder = {
@@ -447,8 +494,8 @@ fun NuvioInputField(
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = tokens.colors.borderFocus,
             unfocusedBorderColor = tokens.colors.borderDefault,
-            focusedContainerColor = containerColor,
-            unfocusedContainerColor = containerColor,
+            focusedContainerColor = if (liquidGlassActive) Color.Transparent else containerColor,
+            unfocusedContainerColor = if (liquidGlassActive) Color.Transparent else containerColor,
             cursorColor = tokens.colors.accent,
         ),
     )
@@ -460,11 +507,25 @@ fun NuvioInfoBadge(
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
+    val liquidGlassActive = isLiquidGlassSupported()
     Box(
         modifier = modifier
-            .background(
-                color = tokens.colors.surfaceCard,
-                shape = tokens.shapes.chip,
+            .then(
+                if (liquidGlassActive) {
+                    Modifier.ambientLiquidGlass(
+                        shape = tokens.shapes.chip,
+                        tint = tokens.colors.surfaceCard.copy(alpha = 0.56f),
+                        fallback = tokens.colors.surfaceCard,
+                        blurRadius = 10.dp,
+                        refractionHeight = 6.dp,
+                        refractionAmount = 8.dp,
+                    )
+                } else {
+                    Modifier.background(
+                        color = tokens.colors.surfaceCard,
+                        shape = tokens.shapes.chip,
+                    )
+                },
             )
             .padding(horizontal = NuvioTokens.Space.s10, vertical = NuvioTokens.Space.s6),
     ) {
