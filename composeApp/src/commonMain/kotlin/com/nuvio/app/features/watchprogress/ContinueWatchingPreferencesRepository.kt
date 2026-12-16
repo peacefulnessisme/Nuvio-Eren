@@ -165,10 +165,10 @@ object ContinueWatchingPreferencesRepository {
 
     fun togglePinned(item: ContinueWatchingItem) {
         ensureLoaded()
-        val key = continueWatchingItemKey(item)
+        val key = continueWatchingPinKey(item)
         val current = _uiState.value.pinnedItems
-        val updated = if (current.any { continueWatchingItemKey(it) == key }) {
-            current.filterNot { continueWatchingItemKey(it) == key }
+        val updated = if (current.any { continueWatchingPinKey(it) == key }) {
+            current.filterNot { continueWatchingPinKey(it) == key }
         } else {
             current + item
         }
