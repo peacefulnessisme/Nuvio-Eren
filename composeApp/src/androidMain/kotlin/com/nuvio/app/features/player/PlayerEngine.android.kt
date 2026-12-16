@@ -2814,13 +2814,16 @@ private class NuvioLibmpvView(
         val totalCacheBytes = targetBufferMb.coerceIn(64, safeLimitMb).toLong() * 1024L * 1024L
         val maxSeconds = maxBufferSeconds.coerceIn(5, 1200)
         val backBytes = if (customBufferingEnabled) {
-            totalCacheBytes * backBufferSeconds.coerceIn(0, maxSeconds) / maxSeconds
+            minOf(
+                totalCacheBytes * backBufferSeconds.coerceIn(0, maxSeconds) / maxSeconds,
+                totalCacheBytes / 2L,
+            )
         } else {
             libmpvCacheBytes().toLong()
         }
         // Keep forward + backward demuxer memory within the selected total cache budget.
         val forwardBytes = if (customBufferingEnabled) {
-            (totalCacheBytes - backBytes).coerceAtLeast(64L * 1024L * 1024L)
+            (totalCacheBytes - backBytes).coerceAtLeast(32L * 1024L * 1024L)
         } else {
             libmpvCacheBytes().toLong()
         }
