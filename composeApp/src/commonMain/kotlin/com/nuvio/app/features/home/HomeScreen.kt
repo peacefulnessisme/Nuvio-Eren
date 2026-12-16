@@ -28,6 +28,10 @@ import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.DynamicArtworkBackground
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
@@ -648,6 +652,9 @@ fun HomeScreen(
     val hasContinueWatchingRows = continueWatchingItems.isNotEmpty() || upcomingItems.isNotEmpty()
     var continueWatchingSelectionMode by remember(activeProfileId) { mutableStateOf(false) }
     var selectedContinueWatchingKeys by remember(activeProfileId) { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingContinueWatchingDelete by remember(activeProfileId) {
+        mutableStateOf<ContinueWatchingDeleteAction?>(null)
+    }
 
     fun removeContinueWatchingItems(items: List<ContinueWatchingItem>) {
         items
@@ -679,21 +686,39 @@ fun HomeScreen(
         }
     }
     val onClearContinueWatching = {
-        removeContinueWatchingItems(continueWatchingItems)
-        selectedContinueWatchingKeys = emptySet()
+        pendingContinueWatchingDelete = ContinueWatchingDeleteAction.ClearAll
     }
     val onToggleContinueWatchingSelectionMode = {
         continueWatchingSelectionMode = !continueWatchingSelectionMode
         selectedContinueWatchingKeys = emptySet()
     }
     val onDeleteSelectedContinueWatching = {
-        val selectedItems = continueWatchingItems.filter { item ->
-            continueWatchingItemKey(item) in selectedContinueWatchingKeys
-        }
-        removeContinueWatchingItems(selectedItems)
-        selectedContinueWatchingKeys = emptySet()
-        continueWatchingSelectionMode = false
+        pendingContinueWatchingDelete = ContinueWatchingDeleteAction.DeleteSelected
     }
+
+    ContinueWatchingDeleteConfirmationDialog(
+        action = pendingContinueWatchingDelete,
+        selectedCount = selectedContinueWatchingKeys.size,
+        onDismiss = { pendingContinueWatchingDelete = null },
+        onConfirm = {
+            when (pendingContinueWatchingDelete) {
+                ContinueWatchingDeleteAction.ClearAll -> {
+                    removeContinueWatchingItems(continueWatchingItems)
+                    selectedContinueWatchingKeys = emptySet()
+                }
+                ContinueWatchingDeleteAction.DeleteSelected -> {
+                    val selectedItems = continueWatchingItems.filter { item ->
+                        continueWatchingItemKey(item) in selectedContinueWatchingKeys
+                    }
+                    removeContinueWatchingItems(selectedItems)
+                    selectedContinueWatchingKeys = emptySet()
+                    continueWatchingSelectionMode = false
+                }
+                null -> Unit
+            }
+            pendingContinueWatchingDelete = null
+        },
+    )
 
     ScreenActivityEffect(activeProfileId, continueWatchingItems.isNotEmpty(), hasUserScrolledContinueWatching) { active ->
         if (!active) return@ScreenActivityEffect
@@ -1214,6 +1239,7 @@ fun HomeScreen(
                             onItemLongPress = onContinueWatchingLongPress,
                             selectionMode = continueWatchingSelectionMode,
                             selectedItemKeys = selectedContinueWatchingKeys,
+                            pinnedItemKeys = pinnedContinueWatchingKeys,
                             onToggleItemSelection = onToggleContinueWatchingSelection,
                             onClearAll = onClearContinueWatching,
                             onToggleSelectionMode = onToggleContinueWatchingSelectionMode,
@@ -1403,6 +1429,7 @@ private fun LazyListScope.homeContinueWatchingSections(
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
     selectionMode: Boolean = false,
     selectedItemKeys: Set<String> = emptySet(),
+    pinnedItemKeys: Set<String> = emptySet(),
     onToggleItemSelection: ((ContinueWatchingItem) -> Unit)? = null,
     onClearAll: (() -> Unit)? = null,
     onToggleSelectionMode: (() -> Unit)? = null,
@@ -1427,6 +1454,7 @@ private fun LazyListScope.homeContinueWatchingSections(
                 onItemLongPress = onItemLongPress,
                 selectionMode = selectionMode,
                 selectedItemKeys = selectedItemKeys,
+                pinnedItemKeys = pinnedItemKeys,
                 onToggleItemSelection = onToggleItemSelection,
                 onClearAll = onClearAll,
                 onToggleSelectionMode = onToggleSelectionMode,
@@ -2292,3 +2320,49 @@ private fun List<ManagedAddon>.toHomeAddonSignals(): HomeAddonSignals =
     )
 
 private const val HeroArtworkReadyTimeoutMs = 1_500L
+
+
+private enum class ContinueWatchingDeleteAction {
+    ClearAll,
+    DeleteSelected,
+}
+
+@Composable
+private fun ContinueWatchingDeleteConfirmationDialog(
+    action: ContinueWatchingDeleteAction?,
+    selectedCount: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    if (action == null) return
+
+    val title = when (action) {
+        ContinueWatchingDeleteAction.ClearAll -> "Clear Continue Watching?"
+        ContinueWatchingDeleteAction.DeleteSelected -> "Delete Selected Items?"
+    }
+    val message = when (action) {
+        ContinueWatchingDeleteAction.ClearAll ->
+            "This will remove all unpinned items from Continue Watching. Your watch progress for those items will be cleared, and this action cannot be undone. Pinned items will stay."
+        ContinueWatchingDeleteAction.DeleteSelected ->
+            "This will remove $selectedCount selected item(s) from Continue Watching and clear their watch progress. This action cannot be undone. Pinned items will stay."
+    }
+
+    DialogSurface(
+        onDismissRequest = onDismiss,
+        title = title,
+        message = message,
+    ) {
+        DialogButtons {
+            DialogButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                style = DialogButtonStyle.Secondary,
+            )
+            DialogButton(
+                text = "Delete",
+                onClick = onConfirm,
+                style = DialogButtonStyle.Destructive,
+            )
+        }
+    }
+}
