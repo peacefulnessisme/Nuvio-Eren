@@ -1566,6 +1566,8 @@
     <string name="settings_playback_exo_native_memory_description">Keep playback buffers in native memory instead of the Java heap, so large files can buffer further without memory pressure. Use more RAM.</string>
     <string name="settings_playback_exo_native_memory_info">Device memory: %1$s GB. Safe buffer limit: %2$s MB.</string>
     <string name="settings_playback_custom_buffers">Custom Playback Buffers</string>
+    <string name="settings_playback_libmpv_custom_buffers">Use Custom Buffers with libmpv</string>
+    <string name="settings_playback_libmpv_custom_buffers_description">Apply the custom buffer limits to libmpv too. This can use more memory; the app caps the cache to a safe device-based limit.</string>
     <string name="settings_playback_custom_buffers_description">Override the player buffer. When off, ExoPlayer uses its normal buffer, or the native-memory defaults if that option is on.</string>
     <string name="settings_playback_custom_buffers_warning">These values change how much is buffered before and during playback. A value that is too small can stall, and one that is too large can use more memory.</string>
     <string name="settings_playback_min_buffer">Min Buffer</string>
