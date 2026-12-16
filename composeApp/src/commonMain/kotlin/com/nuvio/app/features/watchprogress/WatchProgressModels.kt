@@ -245,6 +245,14 @@ internal fun continueWatchingItemKey(item: ContinueWatchingItem): String {
     return "${item.parentMetaId}:$season:$episode"
 }
 
+/**
+ * Stable pin identity for a whole show/movie, independent of season or episode.
+ * Continue Watching rows remain episode-specific; pin state intentionally does not.
+ */
+internal fun continueWatchingPinKey(item: ContinueWatchingItem): String =
+    "${item.parentMetaType.lowercase()}:${item.parentMetaId.trim()}"
+
+
 data class ContinueWatchingPreferencesUiState(
     val isVisible: Boolean = true,
     val style: ContinueWatchingSectionStyle = ContinueWatchingSectionStyle.Card,
