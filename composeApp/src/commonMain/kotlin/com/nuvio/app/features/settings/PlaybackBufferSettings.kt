@@ -22,7 +22,9 @@ internal fun PlaybackBufferSettings(
     isTablet: Boolean,
     settings: PlayerSettingsUiState,
 ) {
-    val exoOptionsEnabled = !settings.externalPlayerEnabled && settings.androidPlaybackEngine != AndroidPlaybackEngine.Libmpv
+    val isLibmpv = settings.androidPlaybackEngine == AndroidPlaybackEngine.Libmpv
+    val exoOptionsEnabled = !settings.externalPlayerEnabled && !isLibmpv
+    val customBufferOptionsEnabled = !settings.externalPlayerEnabled && (!isLibmpv || settings.libmpvCustomBuffersEnabled)
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
         SettingsSection(
             title = stringResource(Res.string.settings_playback_page_buffer),
@@ -38,15 +40,15 @@ internal fun PlaybackBufferSettings(
                     onCheckedChange = PlayerSettingsRepository::setExoNativeMemoryEnabled,
                 )
                 val safeBufferLimitMb = remember { PlaybackMemoryInfo.safeBufferLimitMb() }
-                val targetBufferLimitMb = remember(settings.exoNativeMemoryEnabled) {
-                    val limit = if (settings.exoNativeMemoryEnabled) {
-                        safeBufferLimitMb
-                    } else {
-                        minOf(safeBufferLimitMb, PlaybackMemoryInfo.javaHeapBufferLimitMb())
+                val targetBufferLimitMb = remember(settings.exoNativeMemoryEnabled, isLibmpv) {
+                    val limit = when {
+                        isLibmpv -> minOf(safeBufferLimitMb, 512)
+                        settings.exoNativeMemoryEnabled -> safeBufferLimitMb
+                        else -> minOf(safeBufferLimitMb, PlaybackMemoryInfo.javaHeapBufferLimitMb())
                     }
                     (limit / 50 * 50).coerceAtLeast(100)
                 }
-                PlaybackSettingsNote(
+                if (!isLibmpv) PlaybackSettingsNote(
                     text = stringResource(
                         Res.string.settings_playback_exo_native_memory_info,
                         ceil(PlaybackMemoryInfo.deviceMemoryMb() / 1024.0).toInt().toString(),
@@ -60,10 +62,21 @@ internal fun PlaybackBufferSettings(
                     title = stringResource(Res.string.settings_playback_custom_buffers),
                     description = stringResource(Res.string.settings_playback_custom_buffers_description),
                     checked = settings.customPlaybackBuffersEnabled,
-                    enabled = exoOptionsEnabled,
+                    enabled = !settings.externalPlayerEnabled,
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setCustomPlaybackBuffersEnabled,
                 )
+                if (isLibmpv) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_libmpv_custom_buffers),
+                        description = stringResource(Res.string.settings_playback_libmpv_custom_buffers_description),
+                        checked = settings.libmpvCustomBuffersEnabled,
+                        enabled = !settings.externalPlayerEnabled && settings.customPlaybackBuffersEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setLibmpvCustomBuffersEnabled,
+                    )
+                }
                 if (settings.customPlaybackBuffersEnabled) {
                     PlaybackSettingsNote(
                         text = stringResource(Res.string.settings_playback_custom_buffers_warning),
@@ -77,7 +90,7 @@ internal fun PlaybackBufferSettings(
                         valueRange = 5..1200,
                         step = 5,
                         isTablet = isTablet,
-                        enabled = exoOptionsEnabled,
+                        enabled = customBufferOptionsEnabled,
                         onValueChange = PlayerSettingsRepository::setPlaybackMinBufferSeconds,
                     )
                     SettingsSliderRow(
@@ -87,7 +100,7 @@ internal fun PlaybackBufferSettings(
                         valueRange = 5..1200,
                         step = 5,
                         isTablet = isTablet,
-                        enabled = exoOptionsEnabled,
+                        enabled = customBufferOptionsEnabled,
                         onValueChange = PlayerSettingsRepository::setPlaybackMaxBufferSeconds,
                     )
                     SettingsSliderRow(
@@ -97,7 +110,7 @@ internal fun PlaybackBufferSettings(
                         valueRange = 1..30,
                         step = 1,
                         isTablet = isTablet,
-                        enabled = exoOptionsEnabled,
+                        enabled = customBufferOptionsEnabled,
                         onValueChange = PlayerSettingsRepository::setPlaybackStartBufferSeconds,
                     )
                     SettingsSliderRow(
@@ -107,7 +120,7 @@ internal fun PlaybackBufferSettings(
                         valueRange = 1..60,
                         step = 1,
                         isTablet = isTablet,
-                        enabled = exoOptionsEnabled,
+                        enabled = customBufferOptionsEnabled,
                         onValueChange = PlayerSettingsRepository::setPlaybackRebufferSeconds,
                     )
                     SettingsSliderRow(
@@ -117,7 +130,7 @@ internal fun PlaybackBufferSettings(
                         valueRange = 0..120,
                         step = 5,
                         isTablet = isTablet,
-                        enabled = exoOptionsEnabled,
+                        enabled = customBufferOptionsEnabled,
                         onValueChange = PlayerSettingsRepository::setPlaybackBackBufferSeconds,
                     )
                     SettingsSliderRow(
@@ -127,7 +140,7 @@ internal fun PlaybackBufferSettings(
                         valueRange = 50..targetBufferLimitMb,
                         step = 50,
                         isTablet = isTablet,
-                        enabled = exoOptionsEnabled,
+                        enabled = customBufferOptionsEnabled,
                         onValueChange = PlayerSettingsRepository::setPlaybackTargetBufferMb,
                     )
                 }
