@@ -1,0 +1,69 @@
+name: Sync Official Nuvio into Nuvio Eren
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirm merging NuvioMedia/NuvioMobile:main into this repository's enhanced branch
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-official
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge official Nuvio into Nuvio Eren
+    if: inputs.confirm
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Nuvio Eren enhanced branch
+        uses: actions/checkout@v4
+        with:
+          ref: enhanced
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch official Nuvio
+        run: |
+          git remote add official https://github.com/NuvioMedia/NuvioMobile.git
+          git fetch official main
+
+      - name: Verify shared Git history
+        run: |
+          if ! git merge-base HEAD official/main >/dev/null; then
+            echo "The official repository and Nuvio Eren do not share a Git ancestor."
+            echo "Stopping safely; no unrelated-history merge will be attempted."
+            exit 1
+          fi
+
+      - name: Merge official changes (keep Nuvio Eren README)
+        run: |
+          if git merge --no-edit official/main; then
+            echo "Official Nuvio merged successfully."
+          else
+            conflicts="$(git diff --name-only --diff-filter=U)"
+            if [ "$conflicts" = "README.md" ]; then
+              echo "Only README.md conflicts; keeping the Nuvio Eren version."
+              git checkout --ours -- README.md
+              git add README.md
+              git commit --no-edit
+            else
+              echo "Merge has conflicts beyond README.md; stopping without pushing."
+              printf '%s\n' "$conflicts"
+              exit 1
+            fi
+          fi
+
+      - name: Push updated enhanced branch
+        run: |
+          git push origin HEAD:enhanced
