@@ -284,6 +284,7 @@ actual fun PlatformPlayerSurface(
                 hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
                 yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
                 customBufferingEnabled = playerSettings.customPlaybackBuffersEnabled && playerSettings.libmpvCustomBuffersEnabled,
+                minBufferSeconds = playerSettings.playbackMinBufferSeconds,
                 maxBufferSeconds = playerSettings.playbackMaxBufferSeconds,
                 startBufferSeconds = playerSettings.playbackStartBufferSeconds,
                 rebufferSeconds = playerSettings.playbackRebufferSeconds,
@@ -2053,6 +2054,7 @@ private fun LibmpvPlayerSurface(
     hardwareDecodingEnabled: Boolean,
     yuv420pEnabled: Boolean,
     customBufferingEnabled: Boolean,
+    minBufferSeconds: Int,
     maxBufferSeconds: Int,
     startBufferSeconds: Int,
     rebufferSeconds: Int,
@@ -2563,6 +2565,7 @@ private fun LibmpvPlayerSurface(
                     hardwareDecodingEnabled = hardwareDecodingEnabled,
                     yuv420pEnabled = yuv420pEnabled,
                     customBufferingEnabled = customBufferingEnabled,
+                    minBufferSeconds = minBufferSeconds,
                     maxBufferSeconds = maxBufferSeconds,
                     startBufferSeconds = startBufferSeconds,
                     rebufferSeconds = rebufferSeconds,
@@ -2593,6 +2596,7 @@ private fun LibmpvPlayerSurface(
                 view.applyResizeMode(resizeMode)
                 view.updateBufferSettings(
                     enabled = customBufferingEnabled,
+                    minBufferSeconds = minBufferSeconds,
                     maxBufferSeconds = maxBufferSeconds,
                     startBufferSeconds = startBufferSeconds,
                     rebufferSeconds = rebufferSeconds,
@@ -2631,6 +2635,7 @@ private class NuvioLibmpvView(
     private val hardwareDecodingEnabled: Boolean,
     private val yuv420pEnabled: Boolean,
     customBufferingEnabled: Boolean,
+    minBufferSeconds: Int,
     maxBufferSeconds: Int,
     startBufferSeconds: Int,
     rebufferSeconds: Int,
@@ -2639,6 +2644,7 @@ private class NuvioLibmpvView(
     private val animeShaderPaths: List<String>,
 ) : MpvSurfaceView(context, videoOutput.mpvValue), MpvAudioSyncHost {
     @Volatile private var customBufferingEnabled = customBufferingEnabled
+    @Volatile private var minBufferSeconds = minBufferSeconds
     @Volatile private var maxBufferSeconds = maxBufferSeconds
     @Volatile private var startBufferSeconds = startBufferSeconds
     @Volatile private var rebufferSeconds = rebufferSeconds
@@ -2778,6 +2784,7 @@ private class NuvioLibmpvView(
 
     fun updateBufferSettings(
         enabled: Boolean,
+        minBufferSeconds: Int,
         maxBufferSeconds: Int,
         startBufferSeconds: Int,
         rebufferSeconds: Int,
@@ -2785,6 +2792,7 @@ private class NuvioLibmpvView(
         targetBufferMb: Int,
     ) {
         if (this.customBufferingEnabled == enabled &&
+            this.minBufferSeconds == minBufferSeconds &&
             this.maxBufferSeconds == maxBufferSeconds &&
             this.startBufferSeconds == startBufferSeconds &&
             this.rebufferSeconds == rebufferSeconds &&
@@ -2792,6 +2800,7 @@ private class NuvioLibmpvView(
             this.targetBufferMb == targetBufferMb
         ) return
         this.customBufferingEnabled = enabled
+        this.minBufferSeconds = minBufferSeconds
         this.maxBufferSeconds = maxBufferSeconds
         this.startBufferSeconds = startBufferSeconds
         this.rebufferSeconds = rebufferSeconds
@@ -2830,6 +2839,10 @@ private class NuvioLibmpvView(
             if (customBufferingEnabled) maxOf(startBufferSeconds, rebufferSeconds).coerceIn(1, 60).toString() else "1",
         )
         setOption("cache-secs", if (customBufferingEnabled) maxBufferSeconds.coerceIn(5, 1200).toString() else "3600")
+        setOption(
+            "demuxer-hysteresis-secs",
+            if (customBufferingEnabled) minBufferSeconds.coerceIn(0, maxBufferSeconds.coerceIn(5, 1200)).toString() else "0",
+        )
         setOption("demuxer-max-bytes", forwardBytes.toString())
         setOption("demuxer-max-back-bytes", backBytes.toString())
     }
