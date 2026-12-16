@@ -75,6 +75,7 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
 import com.nuvio.app.features.watchprogress.WatchProgressCompletionPercentThreshold
 import com.nuvio.app.features.watchprogress.continueWatchingItemKey
+import com.nuvio.app.features.watchprogress.continueWatchingPinKey
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.computeAirDateBadgeText
 import com.nuvio.app.features.watchprogress.computePremiereBadgeText
@@ -474,7 +475,7 @@ private fun HomeContinueWatchingSectionContent(
                         onLongClick = onLongClick,
                     )
                     }
-                    if (!selectionMode && continueWatchingItemKey(item) in pinnedItemKeys) {
+                    if (!selectionMode && continueWatchingPinKey(item) in pinnedItemKeys) {
                         Icon(
                             imageVector = Icons.Default.PushPin,
                             contentDescription = "Pinned",
