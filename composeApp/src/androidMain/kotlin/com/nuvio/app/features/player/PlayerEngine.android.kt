@@ -2814,12 +2814,17 @@ private class NuvioLibmpvView(
             forwardBytes
         }
         fun setOption(name: String, value: String) {
-            val result = if (initial) mpv.setOptionString(name, value) else mpv.setPropertyString(name, value)
-            result.logIfMpvError(name)
+            runCatching {
+                val result = if (initial) mpv.setOptionString(name, value) else mpv.setPropertyString(name, value)
+                result.logIfMpvError(name)
+            }.onFailure { error ->
+                InAppLogger.warn("MPV/Android", "Could not apply buffer option $name: ${error.localizedMessage ?: error::class.simpleName.orEmpty()}")
+            }
         }
         setOption("cache", if (customBufferingEnabled) "yes" else "auto")
         setOption("cache-pause", "yes")
-        setOption("cache-pause-initial", if (customBufferingEnabled) "yes" else "no")
+        // This option only affects a new load, so don't try to change it during playback.
+        if (initial) setOption("cache-pause-initial", if (customBufferingEnabled) "yes" else "no")
         setOption(
             "cache-pause-wait",
             if (customBufferingEnabled) maxOf(startBufferSeconds, rebufferSeconds).coerceIn(1, 60).toString() else "1",
