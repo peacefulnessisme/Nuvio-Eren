@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -290,6 +292,7 @@ internal fun HomeContinueWatchingSection(
     onItemLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     selectionMode: Boolean = false,
     selectedItemKeys: Set<String> = emptySet(),
+    pinnedItemKeys: Set<String> = emptySet(),
     onToggleItemSelection: ((ContinueWatchingItem) -> Unit)? = null,
     onClearAll: (() -> Unit)? = null,
     onToggleSelectionMode: (() -> Unit)? = null,
@@ -314,6 +317,7 @@ internal fun HomeContinueWatchingSection(
             onItemLongPress = onItemLongPress,
             selectionMode = selectionMode,
             selectedItemKeys = selectedItemKeys,
+            pinnedItemKeys = pinnedItemKeys,
             onToggleItemSelection = onToggleItemSelection,
             onClearAll = onClearAll,
             onToggleSelectionMode = onToggleSelectionMode,
@@ -337,6 +341,7 @@ internal fun HomeContinueWatchingSection(
                 onItemLongPress = onItemLongPress,
                 selectionMode = selectionMode,
                 selectedItemKeys = selectedItemKeys,
+                pinnedItemKeys = pinnedItemKeys,
                 onToggleItemSelection = onToggleItemSelection,
                 onClearAll = onClearAll,
                 onToggleSelectionMode = onToggleSelectionMode,
@@ -363,6 +368,7 @@ private fun HomeContinueWatchingSectionContent(
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
     selectionMode: Boolean,
     selectedItemKeys: Set<String>,
+    pinnedItemKeys: Set<String>,
     onToggleItemSelection: ((ContinueWatchingItem) -> Unit)?,
     onClearAll: (() -> Unit)?,
     onToggleSelectionMode: (() -> Unit)?,
@@ -467,6 +473,14 @@ private fun HomeContinueWatchingSectionContent(
                         onClick = onClick,
                         onLongClick = onLongClick,
                     )
+                    }
+                    if (!selectionMode && continueWatchingItemKey(item) in pinnedItemKeys) {
+                        Icon(
+                            imageVector = Icons.Default.PushPin,
+                            contentDescription = "Pinned",
+                            modifier = Modifier.padding(10.dp).size(16.dp),
+                            tint = Color.White,
+                        )
                     }
                     if (selectionMode) {
                         Box(
