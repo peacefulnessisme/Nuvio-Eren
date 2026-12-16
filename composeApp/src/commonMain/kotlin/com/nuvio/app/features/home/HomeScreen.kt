@@ -98,6 +98,7 @@ import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import com.nuvio.app.features.watchprogress.buildContinueWatchingEpisodeSubtitle
 import com.nuvio.app.features.watchprogress.continueWatchingEntries
 import com.nuvio.app.features.watchprogress.continueWatchingItemKey
+import com.nuvio.app.features.watchprogress.continueWatchingPinKey
 import com.nuvio.app.features.watchprogress.toContinueWatchingItem
 import com.nuvio.app.features.watchprogress.toUpNextContinueWatchingItem
 import com.nuvio.app.core.ui.DisintegrationRequest
@@ -625,13 +626,13 @@ fun HomeScreen(
         continueWatchingPreferences.pinnedItems,
     ) {
         val activeItemsByKey = (unpinnedContinueWatchingItems + unpinnedUpcomingItems)
-            .associateBy(::continueWatchingItemKey)
-        continueWatchingPreferences.pinnedItems.asReversed().map { pinnedItem ->
-            activeItemsByKey[continueWatchingItemKey(pinnedItem)] ?: pinnedItem
+            .associateBy(::continueWatchingPinKey)
+        continueWatchingPreferences.pinnedItems.asReversed().distinctBy(::continueWatchingPinKey).map { pinnedItem ->
+            activeItemsByKey[continueWatchingPinKey(pinnedItem)] ?: pinnedItem
         }
     }
     val pinnedContinueWatchingKeys = remember(resolvedPinnedContinueWatchingItems) {
-        resolvedPinnedContinueWatchingItems.mapTo(mutableSetOf(), ::continueWatchingItemKey)
+        resolvedPinnedContinueWatchingItems.mapTo(mutableSetOf(), ::continueWatchingPinKey)
     }
     val continueWatchingItems = remember(
         unpinnedContinueWatchingItems,
@@ -639,7 +640,7 @@ fun HomeScreen(
         pinnedContinueWatchingKeys,
     ) {
         resolvedPinnedContinueWatchingItems.filterNot { it.isNextUp } +
-            unpinnedContinueWatchingItems.filterNot { continueWatchingItemKey(it) in pinnedContinueWatchingKeys }
+            unpinnedContinueWatchingItems.filterNot { continueWatchingPinKey(it) in pinnedContinueWatchingKeys }
     }
     val upcomingItems = remember(
         unpinnedUpcomingItems,
@@ -647,7 +648,7 @@ fun HomeScreen(
         pinnedContinueWatchingKeys,
     ) {
         resolvedPinnedContinueWatchingItems.filter { it.isNextUp } +
-            unpinnedUpcomingItems.filterNot { continueWatchingItemKey(it) in pinnedContinueWatchingKeys }
+            unpinnedUpcomingItems.filterNot { continueWatchingPinKey(it) in pinnedContinueWatchingKeys }
     }
     val hasContinueWatchingRows = continueWatchingItems.isNotEmpty() || upcomingItems.isNotEmpty()
     var continueWatchingSelectionMode by remember(activeProfileId) { mutableStateOf(false) }
@@ -658,7 +659,7 @@ fun HomeScreen(
 
     fun removeContinueWatchingItems(items: List<ContinueWatchingItem>) {
         items
-            .filterNot { item -> continueWatchingItemKey(item) in pinnedContinueWatchingKeys }
+            .filterNot { item -> continueWatchingPinKey(item) in pinnedContinueWatchingKeys }
             .forEach { item ->
                 if (item.isNextUp) {
                     ContinueWatchingPreferencesRepository.addDismissedNextUpKey(
