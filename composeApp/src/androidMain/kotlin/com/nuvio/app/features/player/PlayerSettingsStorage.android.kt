@@ -108,6 +108,7 @@ actual object PlayerSettingsStorage {
     private const val autoSkipSegmentTypesKey = "auto_skip_segment_types"
     private const val autoSwitchPlaybackEngineOnErrorKey = "auto_switch_playback_engine_on_error"
     private const val customPlaybackBuffersEnabledKey = "custom_playback_buffers_enabled"
+    private const val libmpvCustomBuffersEnabledKey = "libmpv_custom_buffers_enabled"
     private const val decoderPriorityKey = "decoder_priority"
     private const val exoNativeMemoryEnabledKey = "exo_native_memory_enabled"
     private const val introDbApiKeyKey = "introdb_api_key"
@@ -1463,6 +1464,19 @@ actual object PlayerSettingsStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(customPlaybackBuffersEnabledKey), value)
+            ?.apply()
+    }
+
+    actual fun loadLibmpvCustomBuffersEnabled(): Boolean? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(libmpvCustomBuffersEnabledKey)
+            if (sharedPreferences.contains(key)) sharedPreferences.getBoolean(key, false) else null
+        }
+
+    actual fun saveLibmpvCustomBuffersEnabled(value: Boolean) {
+        preferences
+            ?.edit()
+            ?.putBoolean(ProfileScopedKey.of(libmpvCustomBuffersEnabledKey), value)
             ?.apply()
     }
 
