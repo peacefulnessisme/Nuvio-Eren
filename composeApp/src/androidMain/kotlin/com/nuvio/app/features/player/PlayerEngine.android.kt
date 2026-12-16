@@ -2811,16 +2811,18 @@ private class NuvioLibmpvView(
 
     private fun applyBufferOptions(initial: Boolean) {
         val safeLimitMb = minOf(PlaybackMemoryInfo.safeBufferLimitMb(), 512)
-        val forwardBytes = if (customBufferingEnabled) {
-            targetBufferMb.coerceIn(64, safeLimitMb).toLong() * 1024L * 1024L
+        val totalCacheBytes = targetBufferMb.coerceIn(64, safeLimitMb).toLong() * 1024L * 1024L
+        val maxSeconds = maxBufferSeconds.coerceIn(5, 1200)
+        val backBytes = if (customBufferingEnabled) {
+            totalCacheBytes * backBufferSeconds.coerceIn(0, maxSeconds) / maxSeconds
         } else {
             libmpvCacheBytes().toLong()
         }
-        val backBytes = if (customBufferingEnabled) {
-            val maxSeconds = maxBufferSeconds.coerceIn(5, 1200)
-            (forwardBytes * backBufferSeconds.coerceIn(0, maxSeconds) / maxSeconds).coerceIn(0L, forwardBytes)
+        // Keep forward + backward demuxer memory within the selected total cache budget.
+        val forwardBytes = if (customBufferingEnabled) {
+            (totalCacheBytes - backBytes).coerceAtLeast(64L * 1024L * 1024L)
         } else {
-            forwardBytes
+            libmpvCacheBytes().toLong()
         }
         fun setOption(name: String, value: String) {
             runCatching {
@@ -2831,6 +2833,7 @@ private class NuvioLibmpvView(
             }
         }
         setOption("cache", if (customBufferingEnabled) "yes" else "auto")
+        setOption("demuxer-donate-buffer", if (customBufferingEnabled) "no" else "yes")
         setOption("cache-pause", "yes")
         // This option only affects a new load, so don't try to change it during playback.
         if (initial) setOption("cache-pause-initial", if (customBufferingEnabled) "yes" else "no")
