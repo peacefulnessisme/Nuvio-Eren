@@ -38,23 +38,106 @@ jobs:
           git remote add upstream https://github.com/luqmanfadlli/NuvioMobile-Enhanced.git
           git fetch upstream enhanced
 
-      - name: Merge upstream changes (keep Nuvio Eren README)
+      - name: Merge upstream changes and resolve known Eren conflicts
+        shell: bash
         run: |
-          if git merge --no-edit upstream/enhanced; then
+          set +e
+          git merge --no-edit upstream/enhanced
+          merge_status=$?
+          set -e
+
+          if [ "$merge_status" -eq 0 ]; then
             echo "Merge completed without conflicts."
-          else
-            conflicts="$(git diff --name-only --diff-filter=U)"
-            if [ "$conflicts" = "README.md" ]; then
-              echo "Only README.md conflicts; keeping the Nuvio Eren version."
-              git checkout --ours -- README.md
-              git add README.md
-              git commit --no-edit
-            else
-              echo "Merge has conflicts beyond README.md; stopping without pushing."
-              printf '%s\n' "$conflicts"
-              exit 1
-            fi
+            exit 0
           fi
+
+          mapfile -t conflicts < <(git diff --name-only --diff-filter=U | sort)
+          printf 'Conflicting files:\n'
+          printf ' - %s\n' "${conflicts[@]}"
+
+          if [ "${#conflicts[@]}" -eq 0 ]; then
+            echo "Merge failed without an unresolved file; stopping safely."
+            git merge --abort || true
+            exit 1
+          fi
+
+          for file in "${conflicts[@]}"; do
+            case "$file" in
+              composeApp/src/commonMain/composeResources/values/strings.xml)
+                echo "Combining upstream resource strings with Eren-specific strings."
+                git checkout --ours -- "$file"
+                python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+
+          path = "composeApp/src/commonMain/composeResources/values/strings.xml"
+          ours_path = Path(path)
+          ours = ours_path.read_text(encoding="utf-8")
+          upstream = subprocess.check_output(
+              ["git", "show", f"upstream/enhanced:{path}"], text=True, encoding="utf-8"
+          )
+
+          def resource_blocks(source):
+              lines = source.splitlines()
+              blocks = []
+              i = 0
+              while i < len(lines):
+                  match = re.match(r'^    <([A-Za-z][A-Za-z0-9_-]*)\b[^>]*\bname="([^"]+)"[^>]*>', lines[i])
+                  if not match:
+                      i += 1
+                      continue
+                  tag, name = match.group(1), match.group(2)
+                  start = i
+                  if re.search(rf'</{re.escape(tag)}\s*>', lines[i]):
+                      end = i + 1
+                  else:
+                      end = i + 1
+                      while end < len(lines):
+                          if re.match(rf'^    </{re.escape(tag)}\s*>', lines[end]):
+                              end += 1
+                              break
+                          end += 1
+                  blocks.append((name, "\n".join(lines[start:end])))
+                  i = end
+              return blocks
+
+          existing = {name for name, _ in resource_blocks(ours)}
+          additions = []
+          for name, block in resource_blocks(upstream):
+              if name not in existing:
+                  additions.append(block)
+                  existing.add(name)
+
+          if additions:
+              marker = "</resources>"
+              if marker not in ours:
+                  raise SystemExit("Could not find </resources> in Eren strings.xml")
+              ours = ours.replace(
+                  marker,
+                  "\n" + "\n".join(additions) + "\n" + marker,
+                  1,
+              )
+              ours_path.write_text(ours, encoding="utf-8")
+          print(f"Added {len(additions)} upstream resource entries; kept Eren values on duplicate names.")
+          PY
+                git add "$file"
+                ;;
+              composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt|              composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt|              composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktAuthRepository.kt|              README.md)
+                echo "Keeping the already-integrated Nuvio Eren implementation for $file."
+                git checkout --ours -- "$file"
+                git add "$file"
+                ;;
+              *)
+                echo "Unexpected conflict in $file; aborting instead of discarding either side."
+                git merge --abort || true
+                exit 1
+                ;;
+            esac
+          done
+
+          git commit --no-edit
+          echo "Known conflicts resolved and merge commit created."
 
       - name: Push updated enhanced branch
         run: |
