@@ -106,7 +106,6 @@ data class PlayerSettingsUiState(
     val androidAudioPassthroughEnabled: Boolean = false,
     val exoNativeMemoryEnabled: Boolean = false,
     val customPlaybackBuffersEnabled: Boolean = false,
-    val libmpvCustomBuffersEnabled: Boolean = false,
     val vodDiskCacheEnabled: Boolean = false,
     val vodDiskCacheAutoSize: Boolean = true,
     val playbackMinBufferSeconds: Int = 50,
@@ -258,7 +257,6 @@ object PlayerSettingsRepository {
     private var androidAudioPassthroughEnabled = false
     private var exoNativeMemoryEnabled = false
     private var customPlaybackBuffersEnabled = false
-    private var libmpvCustomBuffersEnabled = false
     private var vodDiskCacheEnabled = false
     private var vodDiskCacheAutoSize = true
     private var playbackMinBufferSeconds = 50
@@ -396,7 +394,6 @@ object PlayerSettingsRepository {
         androidAudioPassthroughEnabled = false
         exoNativeMemoryEnabled = false
         customPlaybackBuffersEnabled = false
-        libmpvCustomBuffersEnabled = false
         vodDiskCacheEnabled = false
         vodDiskCacheAutoSize = true
         playbackMinBufferSeconds = 50
@@ -584,7 +581,6 @@ object PlayerSettingsRepository {
         }
         exoNativeMemoryEnabled = PlayerSettingsStorage.loadExoNativeMemoryEnabled() ?: false
         customPlaybackBuffersEnabled = PlayerSettingsStorage.loadCustomPlaybackBuffersEnabled() ?: false
-        libmpvCustomBuffersEnabled = PlayerSettingsStorage.loadLibmpvCustomBuffersEnabled() ?: false
         vodDiskCacheEnabled = PlayerSettingsStorage.loadVodDiskCacheEnabled() ?: false
         vodDiskCacheAutoSize = PlayerSettingsStorage.loadVodDiskCacheAutoSize() ?: true
         playbackMinBufferSeconds = PlayerSettingsStorage.loadPlaybackMinBufferSeconds() ?: 50
@@ -1294,14 +1290,6 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveCustomPlaybackBuffersEnabled(value)
     }
 
-    fun setLibmpvCustomBuffersEnabled(value: Boolean) {
-        ensureLoaded()
-        if (libmpvCustomBuffersEnabled == value) return
-        libmpvCustomBuffersEnabled = value
-        publish()
-        PlayerSettingsStorage.saveLibmpvCustomBuffersEnabled(value)
-    }
-
     fun setVodDiskCacheEnabled(value: Boolean) {
         ensureLoaded()
         if (vodDiskCacheEnabled == value) return
@@ -1867,7 +1855,6 @@ object PlayerSettingsRepository {
             androidAudioPassthroughEnabled = androidAudioPassthroughEnabled,
             exoNativeMemoryEnabled = exoNativeMemoryEnabled,
             customPlaybackBuffersEnabled = customPlaybackBuffersEnabled,
-            libmpvCustomBuffersEnabled = libmpvCustomBuffersEnabled,
             vodDiskCacheEnabled = vodDiskCacheEnabled,
             vodDiskCacheAutoSize = vodDiskCacheAutoSize,
             playbackMinBufferSeconds = playbackMinBufferSeconds,
