@@ -2604,13 +2604,6 @@ private class NuvioLibmpvView(
     private val videoOutput: AndroidLibmpvVideoOutput,
     private val hardwareDecodingEnabled: Boolean,
     private val yuv420pEnabled: Boolean,
-    customBufferingEnabled: Boolean,
-    minBufferSeconds: Int,
-    maxBufferSeconds: Int,
-    startBufferSeconds: Int,
-    rebufferSeconds: Int,
-    backBufferSeconds: Int,
-    targetBufferMb: Int,
     private val animeShaderPaths: List<String>,
 ) : MpvSurfaceView(context, videoOutput.mpvValue), MpvAudioSyncHost {
     @Volatile
