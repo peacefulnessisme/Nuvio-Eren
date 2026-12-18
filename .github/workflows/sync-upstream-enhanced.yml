@@ -123,7 +123,7 @@ jobs:
           PY
                 git add "$file"
                 ;;
-              composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt|              composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt|              composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktAuthRepository.kt|              README.md)
+              composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt|composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt|composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktAuthRepository.kt|README.md)
                 echo "Keeping the already-integrated Nuvio Eren implementation for $file."
                 git checkout --ours -- "$file"
                 git add "$file"
