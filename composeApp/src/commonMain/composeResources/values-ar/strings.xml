@@ -2498,8 +2498,6 @@
     <string name="settings_playback_page_video">الفيديو</string>
     <string name="settings_playback_page_video_description">فك الترميز وإخراج الفيديو وHDR</string>
     <string name="settings_playback_page_buffer">المخزن المؤقت وذاكرة التخزين المؤقت</string>
-    <string name="settings_playback_libmpv_custom_buffers">تفعيل المخزن المؤقت المخصص مع libmpv</string>
-    <string name="settings_playback_libmpv_custom_buffers_description">تطبيق إعدادات المخزن المؤقت المخصص على libmpv أيضًا. قد يستهلك ذاكرة أكبر، لذلك يحد التطبيق من حجم التخزين وفقًا لقدرة الجهاز.</string>
     <string name="settings_playback_page_buffer_description">الذاكرة والتخزين المؤقت ومخزن القرص المؤقت</string>
     <string name="settings_playback_page_p2p">البث عبر P2P</string>
     <string name="settings_playback_page_p2p_description">تشغيل التورنت والملف التعريفي وذاكرة التخزين المؤقت</string>
