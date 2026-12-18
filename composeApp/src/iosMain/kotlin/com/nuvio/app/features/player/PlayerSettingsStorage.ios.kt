@@ -1416,10 +1416,6 @@ actual object PlayerSettingsStorage {
 
     actual fun saveCustomPlaybackBuffersEnabled(value: Boolean) {}
 
-    actual fun loadLibmpvCustomBuffersEnabled(): Boolean? = null
-
-    actual fun saveLibmpvCustomBuffersEnabled(value: Boolean) {}
-
     actual fun loadVodDiskCacheEnabled(): Boolean? = null
 
     actual fun saveVodDiskCacheEnabled(value: Boolean) {}
