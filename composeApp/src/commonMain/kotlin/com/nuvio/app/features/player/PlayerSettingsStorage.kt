@@ -177,8 +177,6 @@ internal expect object PlayerSettingsStorage {
     fun saveExoNativeMemoryEnabled(value: Boolean)
     fun loadCustomPlaybackBuffersEnabled(): Boolean?
     fun saveCustomPlaybackBuffersEnabled(value: Boolean)
-    fun loadLibmpvCustomBuffersEnabled(): Boolean?
-    fun saveLibmpvCustomBuffersEnabled(value: Boolean)
     fun loadVodDiskCacheEnabled(): Boolean?
     fun saveVodDiskCacheEnabled(value: Boolean)
     fun loadVodDiskCacheAutoSize(): Boolean?
