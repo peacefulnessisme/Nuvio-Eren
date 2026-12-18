@@ -283,13 +283,6 @@ actual fun PlatformPlayerSurface(
                 videoOutput = playerSettings.androidLibmpvVideoOutput,
                 hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
                 yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
-                customBufferingEnabled = playerSettings.customPlaybackBuffersEnabled && playerSettings.libmpvCustomBuffersEnabled,
-                minBufferSeconds = playerSettings.playbackMinBufferSeconds,
-                maxBufferSeconds = playerSettings.playbackMaxBufferSeconds,
-                startBufferSeconds = playerSettings.playbackStartBufferSeconds,
-                rebufferSeconds = playerSettings.playbackRebufferSeconds,
-                backBufferSeconds = playerSettings.playbackBackBufferSeconds,
-                targetBufferMb = playerSettings.playbackTargetBufferMb,
                 animeUpscaleEnabled = animeContent && playerSettings.androidAnimeUpscaleEnabled,
                 animeLineSharpenEnabled = animeContent && playerSettings.androidAnimeLineSharpenEnabled,
                 animeContent = animeContent,
@@ -2053,13 +2046,6 @@ private fun LibmpvPlayerSurface(
     videoOutput: AndroidLibmpvVideoOutput,
     hardwareDecodingEnabled: Boolean,
     yuv420pEnabled: Boolean,
-    customBufferingEnabled: Boolean,
-    minBufferSeconds: Int,
-    maxBufferSeconds: Int,
-    startBufferSeconds: Int,
-    rebufferSeconds: Int,
-    backBufferSeconds: Int,
-    targetBufferMb: Int,
     animeUpscaleEnabled: Boolean,
     animeLineSharpenEnabled: Boolean,
     animeContent: Boolean,
@@ -2564,13 +2550,6 @@ private fun LibmpvPlayerSurface(
                     videoOutput = videoOutput,
                     hardwareDecodingEnabled = hardwareDecodingEnabled,
                     yuv420pEnabled = yuv420pEnabled,
-                    customBufferingEnabled = customBufferingEnabled,
-                    minBufferSeconds = minBufferSeconds,
-                    maxBufferSeconds = maxBufferSeconds,
-                    startBufferSeconds = startBufferSeconds,
-                    rebufferSeconds = rebufferSeconds,
-                    backBufferSeconds = backBufferSeconds,
-                    targetBufferMb = targetBufferMb,
                     animeShaderPaths = AnimeShaders.mpvShaderPaths(
                         context = viewContext,
                         upscaleEnabled = animeUpscaleEnabled,
@@ -2594,15 +2573,6 @@ private fun LibmpvPlayerSurface(
             update = { view ->
                 playerViewRef = view
                 view.applyResizeMode(resizeMode)
-                view.updateBufferSettings(
-                    enabled = customBufferingEnabled,
-                    minBufferSeconds = minBufferSeconds,
-                    maxBufferSeconds = maxBufferSeconds,
-                    startBufferSeconds = startBufferSeconds,
-                    rebufferSeconds = rebufferSeconds,
-                    backBufferSeconds = backBufferSeconds,
-                    targetBufferMb = targetBufferMb,
-                )
                 view.setControlsVisible(controlsVisible)
             },
             onRelease = { view ->
@@ -2643,13 +2613,6 @@ private class NuvioLibmpvView(
     targetBufferMb: Int,
     private val animeShaderPaths: List<String>,
 ) : MpvSurfaceView(context, videoOutput.mpvValue), MpvAudioSyncHost {
-    @Volatile private var customBufferingEnabled = customBufferingEnabled
-    @Volatile private var minBufferSeconds = minBufferSeconds
-    @Volatile private var maxBufferSeconds = maxBufferSeconds
-    @Volatile private var startBufferSeconds = startBufferSeconds
-    @Volatile private var rebufferSeconds = rebufferSeconds
-    @Volatile private var backBufferSeconds = backBufferSeconds
-    @Volatile private var targetBufferMb = targetBufferMb
     @Volatile
     private var activeAnimeShaderPaths = animeShaderPaths
 
@@ -2782,76 +2745,6 @@ private class NuvioLibmpvView(
         }
     }
 
-    fun updateBufferSettings(
-        enabled: Boolean,
-        minBufferSeconds: Int,
-        maxBufferSeconds: Int,
-        startBufferSeconds: Int,
-        rebufferSeconds: Int,
-        backBufferSeconds: Int,
-        targetBufferMb: Int,
-    ) {
-        if (this.customBufferingEnabled == enabled &&
-            this.minBufferSeconds == minBufferSeconds &&
-            this.maxBufferSeconds == maxBufferSeconds &&
-            this.startBufferSeconds == startBufferSeconds &&
-            this.rebufferSeconds == rebufferSeconds &&
-            this.backBufferSeconds == backBufferSeconds &&
-            this.targetBufferMb == targetBufferMb
-        ) return
-        this.customBufferingEnabled = enabled
-        this.minBufferSeconds = minBufferSeconds
-        this.maxBufferSeconds = maxBufferSeconds
-        this.startBufferSeconds = startBufferSeconds
-        this.rebufferSeconds = rebufferSeconds
-        this.backBufferSeconds = backBufferSeconds
-        this.targetBufferMb = targetBufferMb
-        executeMpv { applyBufferOptions(initial = false) }
-    }
-
-    private fun applyBufferOptions(initial: Boolean) {
-        val safeLimitMb = minOf(PlaybackMemoryInfo.safeBufferLimitMb(), 512)
-        val totalCacheBytes = targetBufferMb.coerceIn(64, safeLimitMb).toLong() * 1024L * 1024L
-        val maxSeconds = maxBufferSeconds.coerceIn(5, 1200)
-        val backBytes = if (customBufferingEnabled) {
-            minOf(
-                totalCacheBytes * backBufferSeconds.coerceIn(0, maxSeconds) / maxSeconds,
-                totalCacheBytes / 2L,
-            )
-        } else {
-            libmpvCacheBytes().toLong()
-        }
-        // Keep forward + backward demuxer memory within the selected total cache budget.
-        val forwardBytes = if (customBufferingEnabled) {
-            (totalCacheBytes - backBytes).coerceAtLeast(32L * 1024L * 1024L)
-        } else {
-            libmpvCacheBytes().toLong()
-        }
-        fun setOption(name: String, value: String) {
-            runCatching {
-                val result = if (initial) mpv.setOptionString(name, value) else mpv.setPropertyString(name, value)
-                result.logIfMpvError(name)
-            }.onFailure { error ->
-                InAppLogger.warn("MPV/Android", "Could not apply buffer option $name: ${error.localizedMessage ?: error::class.simpleName.orEmpty()}")
-            }
-        }
-        setOption("cache", if (customBufferingEnabled) "yes" else "auto")
-        setOption("demuxer-donate-buffer", if (customBufferingEnabled) "no" else "yes")
-        setOption("cache-pause", "yes")
-        // This option only affects a new load, so don't try to change it during playback.
-        if (initial) setOption("cache-pause-initial", if (customBufferingEnabled) "yes" else "no")
-        setOption(
-            "cache-pause-wait",
-            if (customBufferingEnabled) maxOf(startBufferSeconds, rebufferSeconds).coerceIn(1, 60).toString() else "1",
-        )
-        setOption("cache-secs", if (customBufferingEnabled) maxBufferSeconds.coerceIn(5, 1200).toString() else "3600")
-        setOption(
-            "demuxer-hysteresis-secs",
-            if (customBufferingEnabled) minBufferSeconds.coerceIn(0, maxBufferSeconds.coerceIn(5, 1200)).toString() else "0",
-        )
-        setOption("demuxer-max-bytes", forwardBytes.toString())
-        setOption("demuxer-max-back-bytes", backBytes.toString())
-    }
 
     override fun initOptions() {
         InAppLogger.info(
@@ -2871,7 +2764,8 @@ private class NuvioLibmpvView(
         mpv.setOptionString("tls-verify", "yes")
         mpv.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
         mpv.setOptionString("demuxer-lavf-o", MpvBaseDemuxerLavfOptions).logIfMpvError("demuxer-lavf-o")
-        applyBufferOptions(initial = true)
+        mpv.setOptionString("demuxer-max-bytes", "${libmpvCacheBytes()}").logIfMpvError("demuxer-max-bytes")
+        mpv.setOptionString("demuxer-max-back-bytes", "${libmpvCacheBytes()}").logIfMpvError("demuxer-max-back-bytes")
         // Room above 100% for the player's amplification (+10 dB is about 316%).
         mpv.setOptionString("volume-max", "$LIBMPV_MAX_VOLUME_PERCENT").logIfMpvError("volume-max")
         mpv.setOptionString("vd-lavc-film-grain", "cpu")
