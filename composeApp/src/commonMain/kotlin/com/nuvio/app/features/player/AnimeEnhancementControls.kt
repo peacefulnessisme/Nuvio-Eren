@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_quality
+import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_performance
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_balanced
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_performance
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_desc
@@ -69,7 +70,16 @@ internal fun AnimeEnhancementBadge(
 ) {
     if (status == null) return
     Text(
-        text = "${stringResource(Res.string.player_anime4k_title)} · ${animeEnhancementSummary(status)}",
+        text = "${if (status.lineSharpen) {
+            val modeLabel = when (PlayerSettingsRepository.uiState.value.androidAnimeSharpenMode) {
+                AnimeSharpenModePerformance -> Res.string.player_anime_sharpen_mode_performance
+                AnimeSharpenModeBalanced -> Res.string.player_anime_sharpen_mode_balanced
+                else -> Res.string.player_anime_sharpen_mode_quality
+            }
+            stringResource(modeLabel)
+        } else {
+            stringResource(Res.string.player_anime4k_title)
+        }} · ${animeEnhancementSummary(status)}",
         color = Color.White.copy(alpha = 0.92f),
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
