@@ -34,9 +34,11 @@ internal object AnimeShaders {
         }
 
     fun shaderNames(upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): List<String> = buildList {
-        if (lineSharpenEnabled) addAll(sharpenChain())
+        if (lineSharpenEnabled) {
+            addAll(sharpenChain())
+            add(FINAL_SHARPEN_SHADER)
+        }
         if (upscaleEnabled) add(UPSCALE_SHADER)
-        if (lineSharpenEnabled) add(FINAL_SHARPEN_SHADER)
     }
 
     fun mpvShaderPaths(context: Context, upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): List<String> {
