@@ -29,7 +29,6 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_quality
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_performance
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_balanced
-import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_performance
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_desc
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_title
 import nuvio.composeapp.generated.resources.action_close
