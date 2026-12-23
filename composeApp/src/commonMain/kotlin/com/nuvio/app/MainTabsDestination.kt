@@ -48,6 +48,8 @@ import com.nuvio.app.core.ui.glass.LiquidGlassStyle
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_nav_home
 import nuvio.composeapp.generated.resources.compose_nav_library
+import nuvio.composeapp.generated.resources.compose_nav_manga
+import nuvio.composeapp.generated.resources.sidebar_manga
 import nuvio.composeapp.generated.resources.compose_nav_live_tv
 import nuvio.composeapp.generated.resources.compose_nav_profile
 import nuvio.composeapp.generated.resources.compose_nav_search
@@ -272,6 +274,14 @@ internal fun mainFloatingNavigationItems(
     )
     add(
         FloatingNavigationItem(
+            selected = highlightedTab == AppScreenTab.Manga,
+            onClick = { onTabSelected(AppScreenTab.Manga) },
+            drawable = Res.drawable.sidebar_manga,
+            label = stringResource(Res.string.compose_nav_manga),
+        ),
+    )
+    add(
+        FloatingNavigationItem(
             selected = highlightedTab == AppScreenTab.Library,
             onClick = { onTabSelected(AppScreenTab.Library) },
             drawable = Res.drawable.sidebar_library,
@@ -329,6 +339,12 @@ internal fun MainClassicNavigationBar(
             onClick = { onTabSelected(AppScreenTab.Search) },
             icon = Res.drawable.sidebar_search,
             contentDescription = stringResource(Res.string.compose_nav_search),
+        )
+        NavItem(
+            selected = highlightedTab == AppScreenTab.Manga,
+            onClick = { onTabSelected(AppScreenTab.Manga) },
+            icon = Res.drawable.sidebar_manga,
+            contentDescription = stringResource(Res.string.compose_nav_manga),
         )
         NavItem(
             selected = highlightedTab == AppScreenTab.Library,
