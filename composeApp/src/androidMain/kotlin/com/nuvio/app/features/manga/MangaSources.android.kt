@@ -125,7 +125,7 @@ actual object MangaSources {
             title = manga.title
         }
         source.getMangaUpdate(original, emptyList(), fetchDetails = false, fetchChapters = true)
-            .chapters
+            .chapters()
             .map { SourceChapter(it.url, it.name) }
     }
 
