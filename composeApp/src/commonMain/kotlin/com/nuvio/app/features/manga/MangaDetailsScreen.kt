@@ -101,9 +101,12 @@ private fun MangaDetailsContent(manga: MangaDetails, onMangaClick: (Manga) -> Un
     val facts = listOfNotNull(
         manga.chapters?.let { "Chapters: $it" },
         manga.volumes?.let { "Volumes: $it" },
-    ) + manga.staff?.edges.orEmpty().mapNotNull { edge ->
-        edge.node.name.full?.let { "${edge.role ?: "Staff"}: $it" }
-    }
+    ) + manga.staff?.edges.orEmpty()
+        .filter { edge ->
+            val role = edge.role.orEmpty()
+            (role.startsWith("Story") || role.startsWith("Art")) && "Assistant" !in role
+        }
+        .mapNotNull { edge -> edge.node.name.full?.let { "${edge.role}: $it" } }
     val characters = manga.characters?.nodes.orEmpty()
     val related = manga.relations?.nodes.orEmpty()
         .filter { it.type == "MANGA" && !it.isAdult }

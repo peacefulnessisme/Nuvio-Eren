@@ -40,7 +40,7 @@ private val Sections = listOf(
 )
 
 @Composable
-fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {}) {
+fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {}, onExtensionsClick: () -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
@@ -77,6 +77,9 @@ fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {
                 singleLine = true,
                 placeholder = { Text("Search manga") },
             )
+        }
+        item(key = "extensions") {
+            TextButton(onClick = onExtensionsClick) { Text("Extensions") }
         }
         item(key = "genres") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

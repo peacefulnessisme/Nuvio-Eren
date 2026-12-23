@@ -1,0 +1,18 @@
+package com.nuvio.app.features.manga
+
+import android.content.Context
+import android.content.SharedPreferences
+
+actual object MangaExtensionsStorage {
+    private var preferences: SharedPreferences? = null
+
+    fun initialize(context: Context) {
+        preferences = context.getSharedPreferences("nuvio_manga_extensions", Context.MODE_PRIVATE)
+    }
+
+    actual fun loadRepos(): String? = preferences?.getString("repos", null)
+
+    actual fun saveRepos(repos: String) {
+        preferences?.edit()?.putString("repos", repos)?.apply()
+    }
+}

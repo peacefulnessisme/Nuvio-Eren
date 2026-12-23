@@ -63,6 +63,7 @@ import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.manga.MangaDetailsScreen
+import com.nuvio.app.features.manga.MangaExtensionsScreen
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.posterNavigationEntry
 import com.nuvio.app.core.auth.AuthRepository
@@ -1779,6 +1780,9 @@ internal fun MainAppContent(
                                         MangaDetailRoute(mangaId = manga.id, title = manga.title.userPreferred),
                                     ) { launchSingleTop = true }
                                 },
+                                onMangaExtensionsClick = {
+                                    navController.navigate(MangaExtensionsRoute()) { launchSingleTop = true }
+                                },
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
                                 },
@@ -2164,6 +2168,9 @@ internal fun MainAppContent(
                         route = route,
                         navController = navController,
                     )
+                }
+                entry<MangaExtensionsRoute> { route ->
+                    MangaExtensionsScreen(onBack = rememberGuardedPopBackStack(navController, route))
                 }
                 entry<MangaDetailRoute> { route ->
                     MangaDetailsScreen(
