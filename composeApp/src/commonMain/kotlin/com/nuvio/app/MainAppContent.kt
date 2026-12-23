@@ -62,6 +62,7 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.manga.MangaDetailsScreen
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.posterNavigationEntry
 import com.nuvio.app.core.auth.AuthRepository
@@ -1773,6 +1774,11 @@ internal fun MainAppContent(
                             AppTabActions(
                                 onCatalogClick = onCatalogClick,
                                 onPosterClick = navController::openPreview,
+                                onMangaClick = { manga ->
+                                    navController.navigate(
+                                        MangaDetailRoute(mangaId = manga.id, title = manga.title.userPreferred),
+                                    ) { launchSingleTop = true }
+                                },
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
                                 },
@@ -2157,6 +2163,17 @@ internal fun MainAppContent(
                     CollectionEditorPageDestination(
                         route = route,
                         navController = navController,
+                    )
+                }
+                entry<MangaDetailRoute> { route ->
+                    MangaDetailsScreen(
+                        mangaId = route.mangaId,
+                        onBack = rememberGuardedPopBackStack(navController, route),
+                        onMangaClick = { manga ->
+                            navController.navigate(
+                                MangaDetailRoute(mangaId = manga.id, title = manga.title.userPreferred),
+                            ) { launchSingleTop = true }
+                        },
                     )
                 }
                 entry<FolderDetailRoute> { route ->

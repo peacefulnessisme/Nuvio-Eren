@@ -30,6 +30,17 @@ object MangaRepository {
     private fun section(alias: String, args: String) =
         "$alias:Page(perPage:20){${FIELDS.replace("%s", args)}}"
 
+    private val details = mutableMapOf<Int, MangaDetails>()
+
+    suspend fun details(id: Int): MangaDetails = details[id] ?: run {
+        val body = buildJsonObject {
+            put("query", DETAILS_QUERY)
+            put("variables", buildJsonObject { put("id", id) })
+        }.toString()
+        val response = json.decodeFromString<MangaDetailsResponse>(httpPostJson(URL, body))
+        (response.data?.media ?: error("AniList returned no data")).also { details[id] = it }
+    }
+
     suspend fun home(): Map<String, List<Manga>> = home ?: request(
         "query{" +
             section("trending", "sort:TRENDING_DESC") +

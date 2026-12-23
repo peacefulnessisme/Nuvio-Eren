@@ -40,7 +40,7 @@ private val Sections = listOf(
 )
 
 @Composable
-fun MangaScreen(modifier: Modifier = Modifier) {
+fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
@@ -110,6 +110,7 @@ fun MangaScreen(modifier: Modifier = Modifier) {
                         NuvioPosterCard(
                             title = it.title.userPreferred,
                             imageUrl = it.coverImage.extraLarge ?: it.coverImage.large,
+                            onClick = { onMangaClick(it) },
                         )
                     }
                 }

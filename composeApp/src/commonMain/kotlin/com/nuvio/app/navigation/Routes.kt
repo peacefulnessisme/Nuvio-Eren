@@ -165,6 +165,12 @@ data class StreamRoute(
 ) : AppRoute
 
 @Serializable
+data class MangaDetailRoute(
+    val mangaId: Int,
+    override val title: String = "",
+) : AppRoute
+
+@Serializable
 data class CatalogRoute(
     val launchId: Long,
     override val title: String = "",

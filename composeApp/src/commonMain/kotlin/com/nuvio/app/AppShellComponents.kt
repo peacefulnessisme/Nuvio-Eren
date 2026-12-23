@@ -1,5 +1,6 @@
 package com.nuvio.app
 
+import com.nuvio.app.features.manga.Manga
 import com.nuvio.app.features.manga.MangaScreen
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.core.ui.background.OpaqueAppSurfaces
@@ -150,6 +151,7 @@ internal data class AppTabRequests(
 internal data class AppTabActions(
     val onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     val onPosterClick: ((MetaPreview) -> Unit)? = null,
+    val onMangaClick: (Manga) -> Unit = {},
     val onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     val onLibraryPosterClick: ((LibraryItem) -> Unit)? = null,
     val onLibraryCalendarEpisodeClick: ((LibraryItem, Int?, Int?) -> Unit)? = null,
@@ -234,7 +236,10 @@ internal fun AppTabHost(
             }
 
             AppScreenTab.Manga -> {
-                MangaScreen(modifier = Modifier.fillMaxSize())
+                MangaScreen(
+                    modifier = Modifier.fillMaxSize(),
+                    onMangaClick = actions.onMangaClick,
+                )
             }
 
             AppScreenTab.Library -> {
