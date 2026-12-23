@@ -1,0 +1,23 @@
+package com.nuvio.app.features.manga
+
+data class MangaExtensionInfo(
+    val packageName: String,
+    val name: String,
+    val trusted: Boolean,
+    val error: String? = null,
+    val sources: List<MangaSourceInfo> = emptyList(),
+)
+
+data class MangaSourceInfo(val id: Long, val name: String, val language: String)
+
+data class SourceManga(val url: String, val title: String, val thumbnail: String?)
+
+data class SourceChapter(val url: String, val name: String)
+
+/** Installed Mihon-style extensions. Android only. */
+expect object MangaSources {
+    suspend fun extensions(): List<MangaExtensionInfo>
+    fun trust(packageName: String)
+    suspend fun search(sourceId: Long, query: String): List<SourceManga>
+    suspend fun chapters(sourceId: Long, manga: SourceManga): List<SourceChapter>
+}

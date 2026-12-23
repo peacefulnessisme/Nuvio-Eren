@@ -71,3 +71,14 @@
 # Audio Sync speech recognition uses JNI to read configuration fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep interface com.k2fsa.sherpa.onnx.** { *; }
+
+# Manga extensions load these by name at runtime.
+-keep class eu.kanade.tachiyomi.** { public protected *; }
+-keep class okhttp3.** { public protected *; }
+-keep class okio.** { public protected *; }
+-keep class rx.** { public protected *; }
+-keep class org.jsoup.** { public protected *; }
+-keep class uy.kohesive.injekt.** { public protected *; }
+-keep class kotlin.** { public protected *; }
+-keep class kotlinx.coroutines.** { public protected *; }
+-keep class kotlinx.serialization.** { public protected *; }

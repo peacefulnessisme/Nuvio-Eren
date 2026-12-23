@@ -2,6 +2,7 @@ package com.nuvio.app.features.manga
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
@@ -41,6 +42,11 @@ private val Sections = listOf(
 
 @Composable
 fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {}, onExtensionsClick: () -> Unit = {}) {
+    var showSources by rememberSaveable { mutableStateOf(false) }
+    if (showSources) {
+        MangaSourcesScreen(onBack = { showSources = false }, modifier = modifier)
+        return
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
@@ -79,7 +85,10 @@ fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {
             )
         }
         item(key = "extensions") {
-            TextButton(onClick = onExtensionsClick) { Text("Extensions") }
+            Row {
+                TextButton(onClick = onExtensionsClick) { Text("Extensions") }
+                TextButton(onClick = { showSources = true }) { Text("Sources") }
+            }
         }
         item(key = "genres") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -48,6 +48,7 @@ import com.nuvio.app.features.details.MetaScreenSettingsStorage
 import com.nuvio.app.features.details.OmdbEpisodeRatingsStorage
 import com.nuvio.app.features.details.OmdbSettingsStorage
 import com.nuvio.app.features.manga.MangaExtensionsStorage
+import com.nuvio.app.features.manga.MangaSources
 import com.nuvio.app.features.details.SeasonViewModeStorage
 import com.nuvio.app.features.ratings.UserRatingsStorage
 import com.nuvio.app.features.home.HomeCatalogSettingsStorage
@@ -170,6 +171,7 @@ open class MainActivity : AppCompatActivity() {
         OmdbEpisodeRatingsStorage.initialize(applicationContext)
         OmdbSettingsStorage.initialize(applicationContext)
         MangaExtensionsStorage.initialize(applicationContext)
+        MangaSources.initialize(application)
         UserRatingsStorage.initialize(applicationContext)
         MdbListSettingsStorage.initialize(applicationContext)
         TraktAuthStorage.initialize(applicationContext)

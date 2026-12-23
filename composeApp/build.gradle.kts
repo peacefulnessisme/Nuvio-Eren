@@ -539,6 +539,13 @@ kotlin {
                 implementation(libs.androidx.core.splashscreen)
                 implementation(libs.androidx.work.runtime)
                 implementation(libs.androidx.biometric)
+                // Host libraries that manga extensions expect.
+                implementation("io.reactivex:rxjava:1.3.8")
+                implementation("uy.kohesive.injekt:injekt-core:1.16.1")
+                implementation("org.jsoup:jsoup:1.24.1")
+                implementation("androidx.preference:preference-ktx:1.2.1")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-okio:1.10.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:1.10.0")
                 implementation(libs.coil.gif)
                 implementation("androidx.recyclerview:recyclerview:1.4.0")
                 implementation("com.squareup.okhttp3:okhttp:4.12.0")
