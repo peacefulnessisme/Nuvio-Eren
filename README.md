@@ -50,4 +50,4 @@ Nuvio Eren includes everything from Nuvio Mobile Enhanced, plus what is listed u
 
 | Feature | Where to find it |
 |---|---|
-| **Custom interface font.** Add your own `.ttf` or `.otf` font
+| **Manga Reader** Watch or browse manga as you love.
