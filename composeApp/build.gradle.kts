@@ -541,6 +541,8 @@ kotlin {
                 implementation(libs.androidx.biometric)
                 // Host libraries that manga extensions expect.
                 implementation("io.reactivex:rxjava:1.3.8")
+                implementation("com.squareup.okhttp3:okhttp-brotli:5.5.1")
+                implementation("com.squareup.okhttp3:okhttp-zstd:5.5.1")
                 implementation("uy.kohesive.injekt:injekt-core:1.16.1")
                 implementation("org.jsoup:jsoup:1.24.1")
                 implementation("androidx.preference:preference-ktx:1.2.1")
