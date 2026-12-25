@@ -1,5 +1,15 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.Dialog
+import com.nuvio.app.features.manga.MangaReaderSettingsControls
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,6 +41,23 @@ internal fun LazyListScope.playbackSettingsContent(
                             isTablet = isTablet,
                             onClick = { onPageChange(section.page) },
                         )
+                    }
+                    SettingsGroupDivider(isTablet = isTablet)
+                    var showManga by remember { mutableStateOf(false) }
+                    SettingsNavigationRow(
+                        title = "Manga",
+                        description = "Reader layout, zoom and line sharpen",
+                        isTablet = isTablet,
+                        onClick = { showManga = true },
+                    )
+                    if (showManga) {
+                        Dialog(onDismissRequest = { showManga = false }) {
+                            Surface(shape = MaterialTheme.shapes.large) {
+                                Column(Modifier.verticalScroll(rememberScrollState())) {
+                                    MangaReaderSettingsControls(isTablet = false)
+                                }
+                            }
+                        }
                     }
                 }
             }

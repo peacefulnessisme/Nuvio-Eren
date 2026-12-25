@@ -20,4 +20,7 @@ expect object MangaSources {
     fun trust(packageName: String)
     suspend fun search(sourceId: Long, query: String): List<SourceManga>
     suspend fun chapters(sourceId: Long, manga: SourceManga): List<SourceChapter>
+    suspend fun pageCount(sourceId: Long, chapter: SourceChapter): Int
+    /** Downloads one page and returns a file URL. [sharpen] is 0 (off) to 3. */
+    suspend fun pageImage(sourceId: Long, chapter: SourceChapter, index: Int, sharpen: Int): String
 }

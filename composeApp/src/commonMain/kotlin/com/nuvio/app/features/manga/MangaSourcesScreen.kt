@@ -3,6 +3,7 @@ package com.nuvio.app.features.manga
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +38,7 @@ fun MangaSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
+    var reading by remember { mutableStateOf<Int?>(null) }
 
     val goBack = {
         when {
@@ -75,6 +77,13 @@ fun MangaSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
 
     val textColor = MaterialTheme.colorScheme.onBackground
+
+    val readingSource = source
+    reading?.let { start ->
+        if (readingSource != null && start in chapters.indices) {
+            MangaReader(readingSource.id, chapters, start, onClose = { reading = null })
+        }
+    }
 
     NuvioScreen(modifier = modifier) {
         item(key = "header") {
@@ -151,6 +160,7 @@ fun MangaSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                     onClick = { manga = it },
                                 )
                             }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -158,7 +168,11 @@ fun MangaSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             else -> {
                 chapters.forEachIndexed { index, chapter ->
                     item(key = "chapter-$index") {
-                        Text(chapter.name, Modifier.fillMaxWidth().padding(vertical = 10.dp), color = textColor)
+                        Text(
+                            chapter.name,
+                            Modifier.fillMaxWidth().clickable { reading = index }.padding(vertical = 10.dp),
+                            color = textColor,
+                        )
                     }
                 }
             }

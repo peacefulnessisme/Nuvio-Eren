@@ -12,6 +12,12 @@ actual object MangaExtensionsStorage {
 
     actual fun loadRepos(): String? = preferences?.getString("repos", null)
 
+    actual fun loadReader(): String? = preferences?.getString("reader", null)
+
+    actual fun saveReader(settings: String) {
+        preferences?.edit()?.putString("reader", settings)?.apply()
+    }
+
     actual fun saveRepos(repos: String) {
         preferences?.edit()?.putString("repos", repos)?.apply()
     }

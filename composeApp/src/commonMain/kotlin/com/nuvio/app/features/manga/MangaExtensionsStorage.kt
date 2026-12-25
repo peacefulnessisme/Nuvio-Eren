@@ -3,4 +3,6 @@ package com.nuvio.app.features.manga
 internal expect object MangaExtensionsStorage {
     fun loadRepos(): String?
     fun saveRepos(repos: String)
+    fun loadReader(): String?
+    fun saveReader(settings: String)
 }
