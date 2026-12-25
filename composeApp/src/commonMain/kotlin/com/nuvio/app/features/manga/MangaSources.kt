@@ -6,6 +6,9 @@ data class MangaExtensionInfo(
     val trusted: Boolean,
     val error: String? = null,
     val sources: List<MangaSourceInfo> = emptyList(),
+    val version: String = "",
+    val languages: List<String> = emptyList(),
+    val nsfw: Boolean = false,
 )
 
 data class MangaSourceInfo(val id: Long, val name: String, val language: String)
@@ -16,8 +19,9 @@ data class SourceChapter(val url: String, val name: String)
 
 /** Installed Mihon-style extensions. Android only. */
 expect object MangaSources {
-    suspend fun extensions(): List<MangaExtensionInfo>
+    suspend fun extensions(includeNsfw: Boolean = false): List<MangaExtensionInfo>
     fun trust(packageName: String)
+    fun uninstall(packageName: String)
     suspend fun search(sourceId: Long, query: String): List<SourceManga>
     suspend fun chapters(sourceId: Long, manga: SourceManga): List<SourceChapter>
     suspend fun pageCount(sourceId: Long, chapter: SourceChapter): Int

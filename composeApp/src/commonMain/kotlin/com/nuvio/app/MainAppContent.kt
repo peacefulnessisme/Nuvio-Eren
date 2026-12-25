@@ -2181,6 +2181,9 @@ internal fun MainAppContent(
                                 MangaDetailRoute(mangaId = manga.id, title = manga.title.userPreferred),
                             ) { launchSingleTop = true }
                         },
+                        onExtensionsClick = {
+                            navController.navigate(MangaExtensionsRoute()) { launchSingleTop = true }
+                        },
                     )
                 }
                 entry<FolderDetailRoute> { route ->

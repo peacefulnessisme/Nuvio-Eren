@@ -84,9 +84,8 @@ fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {
                 placeholder = { Text("Search manga") },
             )
         }
-        item(key = "extensions") {
+        item(key = "sources") {
             Row {
-                TextButton(onClick = onExtensionsClick) { Text("Extensions") }
                 TextButton(onClick = { showSources = true }) { Text("Sources") }
             }
         }

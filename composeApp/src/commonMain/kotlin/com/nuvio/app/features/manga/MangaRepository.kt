@@ -7,7 +7,12 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
-data class MangaTitle(val userPreferred: String = "")
+data class MangaTitle(
+    val userPreferred: String = "",
+    val english: String? = null,
+    val romaji: String? = null,
+    val native: String? = null,
+)
 
 @Serializable
 data class MangaCover(val extraLarge: String? = null, val large: String? = null)

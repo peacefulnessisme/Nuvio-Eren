@@ -18,6 +18,7 @@ data class MangaExtension(
     val languages: List<String>,
     val apkUrl: String,
     val iconUrl: String?,
+    val nsfw: Boolean = false,
 )
 
 object MangaExtensionsRepository {
@@ -26,7 +27,11 @@ object MangaExtensionsRepository {
 
     fun save(repos: List<String>) = MangaExtensionsStorage.saveRepos(repos.distinct().joinToString("\n"))
 
-    /** Reads both the current index.json and the legacy index.min.json formats. NSFW entries are skipped. */
+    fun hideNsfw(): Boolean = MangaExtensionsStorage.loadHideNsfw()
+
+    fun setHideNsfw(hide: Boolean) = MangaExtensionsStorage.saveHideNsfw(hide)
+
+    /** Reads both the current index.json and the legacy index.min.json formats. */
     suspend fun load(url: String): List<MangaExtension> {
         val json = url.replace("index.min.json", "index.json").replace("index.pb", "index.json")
         val text = try {
@@ -44,7 +49,6 @@ object MangaExtensionsRepository {
         val base = url.substringBeforeLast('/')
         if (root is JsonArray) {
             return root.filterIsInstance<JsonObject>().mapNotNull { item ->
-                if (item.text("nsfw") == "1") return@mapNotNull null
                 val pkg = item.text("pkg") ?: return@mapNotNull null
                 val apk = item.text("apk") ?: return@mapNotNull null
                 MangaExtension(
@@ -54,13 +58,13 @@ object MangaExtensionsRepository {
                     languages = listOfNotNull(item.text("lang")),
                     apkUrl = "$base/apk/$apk",
                     iconUrl = "$base/icon/$pkg.png",
+                    nsfw = item.text("nsfw") == "1",
                 )
             }
         }
         val list = ((root as? JsonObject)?.get("extensionList") as? JsonObject)?.get("extensions") as? JsonArray
             ?: error("Unsupported repository format")
         return list.filterIsInstance<JsonObject>().mapNotNull { item ->
-            if (item.text("contentWarning") == "CONTENT_WARNING_NSFW") return@mapNotNull null
             val resources = item["resources"] as? JsonObject ?: return@mapNotNull null
             MangaExtension(
                 name = item.text("name").orEmpty(),
@@ -71,6 +75,7 @@ object MangaExtensionsRepository {
                     .distinct(),
                 apkUrl = resources.text("apkUrl") ?: return@mapNotNull null,
                 iconUrl = resources.text("iconUrl"),
+                nsfw = item.text("contentWarning") == "CONTENT_WARNING_NSFW",
             )
         }
     }

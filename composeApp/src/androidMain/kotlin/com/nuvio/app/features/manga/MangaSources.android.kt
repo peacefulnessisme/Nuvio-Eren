@@ -4,11 +4,13 @@ package com.nuvio.app.features.manga
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import dalvik.system.DelegateLastClassLoader
 import dalvik.system.PathClassLoader
@@ -159,19 +161,49 @@ actual object MangaSources {
         trustStore.edit().putBoolean(key(info), true).apply()
     }
 
-    actual suspend fun extensions(): List<MangaExtensionInfo> = withContext(Dispatchers.IO) {
+    actual fun uninstall(packageName: String) {
+        val context = app ?: return
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+
+    private fun inferredLanguages(packageName: String, meta: android.os.Bundle): List<String> {
+        val explicit = meta.getString("tachiyomi.extension.lang").orEmpty().trim()
+        if (explicit.isNotEmpty()) return explicit.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val match = Regex("""^eu\.kanade\.tachiyomi\.extension\.([a-zA-Z_-]+)\.""").find(packageName)
+        return listOfNotNull(match?.groupValues?.getOrNull(1))
+    }
+
+    actual suspend fun extensions(includeNsfw: Boolean): List<MangaExtensionInfo> = withContext(Dispatchers.IO) {
         synchronized(loaded) {
-            packages().mapNotNull { info ->
+            val currentPackages = packages()
+            val activeKeys = currentPackages.mapTo(mutableSetOf()) { key(it) }
+            val removedKeys = loaded.keys.filter { it !in activeKeys }
+            removedKeys.forEach { removed ->
+                loaded.remove(removed)?.sources?.forEach { sources.remove(it.id) }
+            }
+            currentPackages.mapNotNull { info ->
                 val appInfo = info.applicationInfo ?: return@mapNotNull null
                 val meta = appInfo.metaData ?: return@mapNotNull null
-                if (meta.getInt("tachiyomix.contentWarning") == 2 || meta.getInt("tachiyomi.extension.nsfw") == 1) {
+                val isNsfw = meta.getInt("tachiyomix.contentWarning") == 2 || meta.getInt("tachiyomi.extension.nsfw") == 1
+                if (isNsfw && !includeNsfw) {
                     return@mapNotNull null
                 }
                 val name = meta.getString("tachiyomix.name")
                     ?: appInfo.loadLabel(app!!.packageManager).toString().removePrefix("Tachiyomi: ")
+                val version = info.versionName.orEmpty()
+                val baseLanguages = inferredLanguages(info.packageName, meta)
                 val key = key(info)
                 if (!trustStore.getBoolean(key, false)) {
-                    return@mapNotNull MangaExtensionInfo(info.packageName, name, trusted = false)
+                    return@mapNotNull MangaExtensionInfo(
+                        packageName = info.packageName,
+                        name = name,
+                        trusted = false,
+                        version = version,
+                        languages = baseLanguages,
+                        nsfw = isNsfw,
+                    )
                 }
                 loaded[key] ?: try {
                     val classLoader = if (Build.VERSION.SDK_INT >= 27) {
@@ -193,17 +225,31 @@ actual object MangaSources {
                             }
                         }
                     list.forEach { sources[it.id] = it }
+                    val sourceInfos = list.map { MangaSourceInfo(it.id, it.name, it.language) }
+                    val langs = sourceInfos.map { it.language }.filter { it.isNotBlank() }.distinct().sorted()
+                        .ifEmpty { baseLanguages }
                     MangaExtensionInfo(
-                        info.packageName,
-                        name,
+                        packageName = info.packageName,
+                        name = name,
                         trusted = true,
-                        sources = list.map { MangaSourceInfo(it.id, it.name, it.language) },
+                        sources = sourceInfos,
+                        version = version,
+                        languages = langs,
+                        nsfw = isNsfw,
                     ).also { loaded[key] = it }
                 } catch (e: Throwable) {
                     val cause = generateSequence(e) { it.cause }.last()
-                    MangaExtensionInfo(info.packageName, name, trusted = true, error = cause.toString())
+                    MangaExtensionInfo(
+                        packageName = info.packageName,
+                        name = name,
+                        trusted = true,
+                        error = cause.toString(),
+                        version = version,
+                        languages = baseLanguages,
+                        nsfw = isNsfw,
+                    )
                 }
-            }
+            }.sortedBy { it.name.lowercase() }
         }
     }
 

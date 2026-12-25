@@ -171,6 +171,7 @@ fun SettingsScreen(
     onTestUpdateBannerClick: (() -> Unit)? = null,
     onCollectionsClick: () -> Unit = {},
     onWatchPartyClick: () -> Unit = {},
+    onMangaExtensionsClick: () -> Unit = {},
 ) {
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -469,6 +470,7 @@ fun SettingsScreen(
                         onTestUpdateBannerClick = onTestUpdateBannerClick,
                         onCollectionsClick = onCollectionsClick,
                         onWatchPartyClick = onWatchPartyClick,
+                        onMangaExtensionsClick = onMangaExtensionsClick,
                     )
                 } else {
                     MobileSettingsScreen(
@@ -530,6 +532,7 @@ fun SettingsScreen(
                         onTestUpdateBannerClick = onTestUpdateBannerClick,
                         onCollectionsClick = onCollectionsClick,
                         onWatchPartyClick = onWatchPartyClick,
+                        onMangaExtensionsClick = onMangaExtensionsClick,
                     )
                 }
             }
@@ -597,6 +600,7 @@ private fun MobileSettingsScreen(
     onTestUpdateBannerClick: (() -> Unit)? = null,
     onCollectionsClick: () -> Unit = {},
     onWatchPartyClick: () -> Unit = {},
+    onMangaExtensionsClick: () -> Unit = {},
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
     saveableStateHolder.SaveableStateProvider(page.name) {
@@ -833,6 +837,7 @@ private fun MobileSettingsScreen(
                     onMediaServersClick = { onPageChange(SettingsPage.MediaServers) },
                     onCatalogsClick = onCatalogsClick,
                     onCollectionsClick = onCollectionsClick,
+                    onMangaExtensionsClick = onMangaExtensionsClick,
                 )
                 SettingsPage.Usenet -> usenetSettingsContent(
                     isTablet = false,
@@ -1020,6 +1025,7 @@ private fun TabletSettingsScreen(
     onTestUpdateBannerClick: (() -> Unit)? = null,
     onCollectionsClick: () -> Unit = {},
     onWatchPartyClick: () -> Unit = {},
+    onMangaExtensionsClick: () -> Unit = {},
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.Look.name) }
     val activeCategory = settingsCategoryForName(selectedCategory)
@@ -1315,6 +1321,7 @@ private fun TabletSettingsScreen(
                         onMediaServersClick = { openInlinePage(SettingsPage.MediaServers) },
                         onCatalogsClick = { openInlinePage(SettingsPage.Catalogs) },
                         onCollectionsClick = onCollectionsClick,
+                        onMangaExtensionsClick = onMangaExtensionsClick,
                     )
                     SettingsPage.Usenet -> usenetSettingsContent(
                         isTablet = true,

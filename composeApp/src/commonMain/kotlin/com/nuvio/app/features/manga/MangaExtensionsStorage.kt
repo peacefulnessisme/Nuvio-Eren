@@ -5,4 +5,6 @@ internal expect object MangaExtensionsStorage {
     fun saveRepos(repos: String)
     fun loadReader(): String?
     fun saveReader(settings: String)
+    fun loadHideNsfw(): Boolean
+    fun saveHideNsfw(hide: Boolean)
 }

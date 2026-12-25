@@ -16,4 +16,13 @@ actual object MangaExtensionsStorage {
     actual fun saveRepos(repos: String) {
         NSUserDefaults.standardUserDefaults.setObject(repos, forKey = KEY)
     }
+
+    actual fun loadHideNsfw(): Boolean {
+        val defaults = NSUserDefaults.standardUserDefaults
+        return if (defaults.objectForKey("nuvio_manga_hide_nsfw") == null) true else defaults.boolForKey("nuvio_manga_hide_nsfw")
+    }
+
+    actual fun saveHideNsfw(hide: Boolean) {
+        NSUserDefaults.standardUserDefaults.setBool(hide, forKey = "nuvio_manga_hide_nsfw")
+    }
 }

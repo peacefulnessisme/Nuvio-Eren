@@ -21,4 +21,10 @@ actual object MangaExtensionsStorage {
     actual fun saveRepos(repos: String) {
         preferences?.edit()?.putString("repos", repos)?.apply()
     }
+
+    actual fun loadHideNsfw(): Boolean = preferences?.getBoolean("hide_nsfw", true) ?: true
+
+    actual fun saveHideNsfw(hide: Boolean) {
+        preferences?.edit()?.putBoolean("hide_nsfw", hide)?.apply()
+    }
 }

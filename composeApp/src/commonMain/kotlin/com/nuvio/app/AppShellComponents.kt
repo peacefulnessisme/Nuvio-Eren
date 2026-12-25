@@ -299,6 +299,7 @@ internal fun AppTabHost(
                     onTestUpdateBannerClick = actions.onTestUpdateBannerClick,
                     onCollectionsClick = actions.onCollectionsSettingsClick,
                     onWatchPartyClick = actions.onWatchPartySettingsClick,
+                    onMangaExtensionsClick = actions.onMangaExtensionsClick,
                 )
             }
         }

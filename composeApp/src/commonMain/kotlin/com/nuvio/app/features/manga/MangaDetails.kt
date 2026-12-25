@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class MangaDetails(
     val id: Int,
+    val idMal: Int? = null,
     val title: MangaTitle = MangaTitle(),
     val coverImage: MangaCover = MangaCover(),
     val bannerImage: String? = null,
@@ -14,6 +15,7 @@ data class MangaDetails(
     val chapters: Int? = null,
     val volumes: Int? = null,
     val averageScore: Int? = null,
+    val meanScore: Int? = null,
     val startDate: MangaDate? = null,
     val genres: List<String> = emptyList(),
     val staff: MangaStaff? = null,
@@ -63,18 +65,52 @@ data class MangaRecommendations(val nodes: List<MangaRecommendation> = emptyList
 @Serializable
 data class MangaRecommendation(val mediaRecommendation: MangaRelated? = null)
 
+enum class MangaRatingProvider { ANILIST, MAL, MANGADEX, KITSU, MANGAUPDATES }
+
+data class MangaExternalRating(
+    val provider: MangaRatingProvider,
+    val label: String,
+    val valueText: String,
+)
+
+data class MangaVolume(
+    val key: String,
+    val label: String,
+    val volumeNumber: Double?,
+    val coverUrl: String?,
+)
+
+data class MangaChapterMeta(
+    val id: String,
+    val number: Double?,
+    val numberLabel: String,
+    val volumeKey: String,
+    val volumeLabel: String?,
+    val title: String,
+    val releaseDate: String?,
+    val description: String?,
+    val thumbnailUrl: String?,
+    val rating: MangaExternalRating? = null,
+)
+
+data class MangaRichMetadata(
+    val ratings: List<MangaExternalRating> = emptyList(),
+    val volumes: List<MangaVolume> = emptyList(),
+    val chapters: List<MangaChapterMeta> = emptyList(),
+)
+
 @Serializable
 internal data class MangaDetailsData(@kotlinx.serialization.SerialName("Media") val media: MangaDetails? = null)
 
 @Serializable
 internal data class MangaDetailsResponse(val data: MangaDetailsData? = null)
 
-private const val RELATED = "id type isAdult title{userPreferred} coverImage{extraLarge large}"
+private const val RELATED = "id type isAdult title{userPreferred english romaji native} coverImage{extraLarge large}"
 
 internal const val DETAILS_QUERY = "query(\$id:Int){Media(id:\$id,type:MANGA){" +
-    "id title{userPreferred} coverImage{extraLarge large} bannerImage description(asHtml:false) " +
-    "format status chapters volumes averageScore startDate{year} genres " +
-    "staff(sort:RELEVANCE,perPage:6){edges{role node{id name{full}}}} " +
+    "id idMal title{userPreferred english romaji native} coverImage{extraLarge large} bannerImage description(asHtml:false) " +
+    "format status chapters volumes averageScore meanScore startDate{year} genres " +
+    "staff(sort:RELEVANCE,perPage:8){edges{role node{id name{full} image{large}}}} " +
     "characters(sort:[ROLE,RELEVANCE],perPage:20){nodes{id name{full} image{large}}} " +
     "relations{nodes{$RELATED}} " +
     "recommendations(sort:RATING_DESC,perPage:20){nodes{mediaRecommendation{$RELATED}}}}}"

@@ -2,18 +2,25 @@ package com.nuvio.app.features.manga
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,8 +29,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioScreen
@@ -32,15 +45,38 @@ import kotlinx.coroutines.CancellationException
 @Composable
 fun MangaExtensionsScreen(onBack: () -> Unit) {
     val uriHandler = LocalUriHandler.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val textColor = MaterialTheme.colorScheme.onBackground
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+
     var repos by remember { mutableStateOf(MangaExtensionsRepository.repos()) }
     var input by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var language by rememberSaveable { mutableStateOf<String?>(null) }
+    var hideNsfw by rememberSaveable { mutableStateOf(MangaExtensionsRepository.hideNsfw()) }
+
+    var installed by remember { mutableStateOf<List<MangaExtensionInfo>>(emptyList()) }
+    var installedReload by remember { mutableStateOf(0) }
+
     var extensions by remember { mutableStateOf<List<MangaExtension>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableStateOf(0) }
+
+    // Refresh installed extensions whenever the user returns from system install/uninstall dialogs.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                installedReload++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(installedReload) {
+        installed = MangaSources.extensions(includeNsfw = true)
+    }
 
     LaunchedEffect(repos, retry) {
         loading = true
@@ -59,25 +95,75 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
         loading = false
     }
 
-    val languages = remember(extensions) { extensions.flatMap { it.languages }.distinct().sorted() }
-    val shown = remember(extensions, query, language) {
-        extensions.filter {
-            it.name.contains(query.trim(), ignoreCase = true) && (language == null || language in it.languages)
+    val repoByPackage = remember(extensions) { extensions.associateBy { it.packageName } }
+    val installedPackages = remember(installed) { installed.mapTo(mutableSetOf()) { it.packageName } }
+
+    val availableByNsfw = remember(extensions, installedPackages, hideNsfw) {
+        extensions.filter { ext ->
+            ext.packageName !in installedPackages && (!hideNsfw || !ext.nsfw)
         }
     }
 
-    fun update(list: List<String>) {
+    val installedByNsfw = remember(installed, repoByPackage, hideNsfw) {
+        installed.filter { info ->
+            val nsfw = info.nsfw || (repoByPackage[info.packageName]?.nsfw == true)
+            !hideNsfw || !nsfw
+        }
+    }
+
+    val languages = remember(installedByNsfw, availableByNsfw, repoByPackage) {
+        val fromInstalled = installedByNsfw.flatMap { info ->
+            info.languages.ifEmpty { repoByPackage[info.packageName]?.languages.orEmpty() }
+        }
+        val fromAvailable = availableByNsfw.flatMap { it.languages }
+        (fromInstalled + fromAvailable).filter { it.isNotBlank() }.distinct().sorted()
+    }
+
+    LaunchedEffect(languages, language) {
+        if (language != null && language !in languages) {
+            language = null
+        }
+    }
+
+    val normalizedQuery = query.trim()
+
+    val shownInstalled = remember(installedByNsfw, repoByPackage, normalizedQuery, language) {
+        installedByNsfw.filter { info ->
+            val repoExt = repoByPackage[info.packageName]
+            val langs = info.languages.ifEmpty { repoExt?.languages.orEmpty() }
+            val matchesQuery = normalizedQuery.isEmpty() || info.name.contains(normalizedQuery, ignoreCase = true)
+            val matchesLang = language == null || language in langs
+            matchesQuery && matchesLang
+        }
+    }
+
+    val shownAvailable = remember(availableByNsfw, normalizedQuery, language) {
+        availableByNsfw.filter { ext ->
+            val matchesQuery = normalizedQuery.isEmpty() || ext.name.contains(normalizedQuery, ignoreCase = true)
+            val matchesLang = language == null || language in ext.languages
+            matchesQuery && matchesLang
+        }
+    }
+
+    fun updateRepos(list: List<String>) {
         MangaExtensionsRepository.save(list)
         repos = MangaExtensionsRepository.repos()
+    }
+
+    fun toggleHideNsfw() {
+        val next = !hideNsfw
+        hideNsfw = next
+        MangaExtensionsRepository.setHideNsfw(next)
     }
 
     NuvioScreen {
         item(key = "header") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 NuvioBackButton(onClick = onBack)
-                Text("Manga Extensions", style = MaterialTheme.typography.titleLarge, color = textColor)
+                Text("Mihon Extensions", style = MaterialTheme.typography.titleLarge, color = textColor)
             }
         }
+
         item(key = "add") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -90,39 +176,55 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 TextButton(
                     enabled = input.trim().startsWith("https://"),
                     onClick = {
-                        update(repos + input.trim())
+                        updateRepos(repos + input.trim())
                         input = ""
                     },
                 ) { Text("Add") }
             }
         }
+
         items(repos, key = { "repo-$it" }) { repo ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(repo, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = textColor)
-                TextButton(onClick = { update(repos - repo) }) { Text("Remove") }
-            }
-        }
-        if (loading) {
-            item(key = "loading") { CircularProgressIndicator() }
-        }
-        if (failed) {
-            item(key = "failed") {
-                TextButton(onClick = { retry++ }) { Text("Couldn't load a repository. Retry") }
-            }
-        }
-        if (extensions.isNotEmpty()) {
-            item(key = "search") {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    placeholder = { Text("Search extensions") },
+                Text(
+                    repo,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                TextButton(onClick = { updateRepos(repos - repo) }) { Text("Remove") }
             }
-            item(key = "languages") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(languages) { code ->
+        }
+
+        item(key = "search") {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Search extensions") },
+            )
+        }
+
+        item(key = "filters") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "hide-nsfw") {
+                    FilterChip(
+                        selected = hideNsfw,
+                        onClick = ::toggleHideNsfw,
+                        label = { Text(if (hideNsfw) "Hide NSFW" else "Show NSFW") },
+                    )
+                }
+                if (languages.isNotEmpty()) {
+                    item(key = "lang-all") {
+                        FilterChip(
+                            selected = language == null,
+                            onClick = { language = null },
+                            label = { Text("All") },
+                        )
+                    }
+                    items(languages, key = { "lang-$it" }) { code ->
                         FilterChip(
                             selected = language == code,
                             onClick = { language = if (language == code) null else code },
@@ -132,22 +234,218 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 }
             }
         }
-        items(shown, key = { it.packageName }) { extension ->
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                AsyncImage(model = extension.iconUrl, contentDescription = null, modifier = Modifier.size(40.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(extension.name, style = MaterialTheme.typography.bodyLarge, color = textColor)
+
+        item(key = "installed-header") {
+            Text(
+                text = "INSTALLED",
+                style = MaterialTheme.typography.labelMedium,
+                color = secondaryColor,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
+        }
+
+        if (shownInstalled.isEmpty()) {
+            item(key = "installed-empty") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
-                        "${extension.version}  •  ${extension.languages.take(4).joinToString()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = if (installed.isEmpty()) "No extensions installed on this device" else "No installed extensions match filters",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = secondaryColor,
+                        modifier = Modifier.padding(16.dp),
                     )
                 }
-                TextButton(onClick = { runCatching { uriHandler.openUri(extension.apkUrl) } }) { Text("Download") }
+            }
+        } else {
+            itemsIndexed(
+                items = shownInstalled,
+                key = { _, info -> "installed-${info.packageName}" },
+            ) { index, info ->
+                val isFirst = index == 0
+                val isLast = index == shownInstalled.lastIndex
+                val shape = RoundedCornerShape(
+                    topStart = if (isFirst) 16.dp else 0.dp,
+                    topEnd = if (isFirst) 16.dp else 0.dp,
+                    bottomStart = if (isLast) 16.dp else 0.dp,
+                    bottomEnd = if (isLast) 16.dp else 0.dp,
+                )
+                val repoExt = repoByPackage[info.packageName]
+                val langs = info.languages.ifEmpty { repoExt?.languages.orEmpty() }
+                val isNsfw = info.nsfw || (repoExt?.nsfw == true)
+                val metaParts = buildList {
+                    val ver = info.version.ifBlank { repoExt?.version.orEmpty() }
+                    if (ver.isNotBlank()) add(ver)
+                    if (langs.isNotEmpty()) add(langs.take(4).joinToString())
+                    if (isNsfw) add("18+")
+                }
+                val statusText = when {
+                    !info.trusted -> "Untrusted"
+                    info.error != null -> info.error
+                    info.sources.isNotEmpty() -> "Trusted • ${info.sources.size} source${if (info.sources.size == 1) "" else "s"}"
+                    else -> "Trusted"
+                }
+
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        if (!isFirst) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (repoExt?.iconUrl != null) {
+                                AsyncImage(
+                                    model = repoExt.iconUrl,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = info.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (metaParts.isNotEmpty()) {
+                                    Text(
+                                        text = metaParts.joinToString("  •  "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = secondaryColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (info.error != null) MaterialTheme.colorScheme.error else secondaryColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!info.trusted) {
+                                    TextButton(
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        onClick = {
+                                            MangaSources.trust(info.packageName)
+                                            installedReload++
+                                        },
+                                    ) { Text("Trust") }
+                                }
+                                TextButton(
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    onClick = { MangaSources.uninstall(info.packageName) },
+                                ) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (loading) {
+            item(key = "loading") {
+                CircularProgressIndicator(modifier = Modifier.padding(vertical = 8.dp))
+            }
+        }
+        if (failed) {
+            item(key = "failed") {
+                TextButton(onClick = { retry++ }) { Text("Couldn't load a repository. Retry") }
+            }
+        }
+
+        if (repos.isNotEmpty() || shownAvailable.isNotEmpty()) {
+            item(key = "available-header") {
+                Text(
+                    text = "AVAILABLE",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = secondaryColor,
+                    modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                )
+            }
+        }
+
+        if (shownAvailable.isNotEmpty()) {
+            itemsIndexed(
+                items = shownAvailable,
+                key = { _, ext -> "avail-${ext.packageName}" },
+            ) { index, extension ->
+                val isFirst = index == 0
+                val isLast = index == shownAvailable.lastIndex
+                val shape = RoundedCornerShape(
+                    topStart = if (isFirst) 16.dp else 0.dp,
+                    topEnd = if (isFirst) 16.dp else 0.dp,
+                    bottomStart = if (isLast) 16.dp else 0.dp,
+                    bottomEnd = if (isLast) 16.dp else 0.dp,
+                )
+                val metaParts = buildList {
+                    if (extension.version.isNotBlank()) add(extension.version)
+                    if (extension.languages.isNotEmpty()) add(extension.languages.take(4).joinToString())
+                    if (extension.nsfw) add("18+")
+                }
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        if (!isFirst) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            AsyncImage(
+                                model = extension.iconUrl,
+                                contentDescription = null,
+                                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = extension.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = metaParts.joinToString("  •  "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = secondaryColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(onClick = { runCatching { uriHandler.openUri(extension.apkUrl) } }) {
+                                Text("Download")
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (!loading && repos.isNotEmpty()) {
+            item(key = "available-empty") {
+                Text(
+                    text = "No available extensions match filters",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryColor,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
         }
     }
