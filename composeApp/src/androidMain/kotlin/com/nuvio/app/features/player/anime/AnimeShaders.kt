@@ -34,11 +34,9 @@ internal object AnimeShaders {
         }
 
     fun shaderNames(upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): List<String> = buildList {
-        if (lineSharpenEnabled) {
-            addAll(sharpenChain())
-            add(FINAL_SHARPEN_SHADER)
-        }
+        if (lineSharpenEnabled) addAll(sharpenChain())
         if (upscaleEnabled) add(UPSCALE_SHADER)
+        if (lineSharpenEnabled) add(FINAL_SHARPEN_SHADER)
     }
 
     fun mpvShaderPaths(context: Context, upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): List<String> {
@@ -121,14 +119,10 @@ internal object AnimeShaders {
         } else {
             emptyList()
         }
-        // Run the line-sharpen pass at the source resolution, before the optional
-        // x2 upscale. Sharpening after upscaling processes up to four times as many
-        // pixels and is particularly expensive on ExoPlayer's GL video pipeline.
-        // Keep the same pass order for libmpv and ExoPlayer via this shared plan.
-        val finalSharpen = if (lineSharpenEnabled) parsedShader(context, FINAL_SHARPEN_SHADER) else emptyList()
         val upscale = if (upscaleEnabled) parsedShader(context, UPSCALE_SHADER) else emptyList()
+        val finalSharpen = if (lineSharpenEnabled) parsedShader(context, FINAL_SHARPEN_SHADER) else emptyList()
         return OrderedPasses(
-            ordered = restore + finalSharpen + upscale,
+            ordered = restore + upscale + finalSharpen,
             sharpen = restore + finalSharpen,
             upscale = upscale,
         )
