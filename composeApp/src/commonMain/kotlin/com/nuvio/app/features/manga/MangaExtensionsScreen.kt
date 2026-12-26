@@ -41,6 +41,11 @@ import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val INITIAL_PAGE_SIZE = 60
+private const val PAGE_INCREMENT = 60
 
 @Composable
 fun MangaExtensionsScreen(onBack: () -> Unit) {
@@ -60,8 +65,9 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
 
     var extensions by remember { mutableStateOf<List<MangaExtension>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
+    var visibleLimit by remember(query, language, hideNsfw, repos) { mutableStateOf(INITIAL_PAGE_SIZE) }
 
     // Refresh installed extensions whenever the user returns from system install/uninstall dialogs.
     DisposableEffect(lifecycleOwner) {
@@ -75,23 +81,40 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(installedReload) {
-        installed = MangaSources.extensions(includeNsfw = true)
+        installed = try {
+            MangaSources.extensions(includeNsfw = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     LaunchedEffect(repos, retry) {
+        if (repos.isEmpty()) {
+            extensions = emptyList()
+            errorMessage = null
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
-        failed = false
-        val result = mutableListOf<MangaExtension>()
-        repos.forEach { repo ->
+        errorMessage = null
+        val forceRefresh = retry > 0
+        val collected = mutableListOf<MangaExtension>()
+        var lastErr: String? = null
+        for (repo in repos) {
             try {
-                result += MangaExtensionsRepository.load(repo)
+                collected += MangaExtensionsRepository.load(repo, forceRefresh = forceRefresh)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                failed = true
+            } catch (e: Throwable) {
+                lastErr = e.message?.take(120) ?: "Couldn't load a repository"
             }
         }
-        extensions = result.distinctBy { it.packageName }.sortedBy { it.name.lowercase() }
+        extensions = withContext(Dispatchers.Default) {
+            collected.distinctBy { it.packageName }.sortedBy { it.name.lowercase() }
+        }
+        errorMessage = lastErr
         loading = false
     }
 
@@ -137,13 +160,20 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
         }
     }
 
-    val shownAvailable = remember(availableByNsfw, normalizedQuery, language) {
+    val allShownAvailable = remember(availableByNsfw, normalizedQuery, language) {
         availableByNsfw.filter { ext ->
-            val matchesQuery = normalizedQuery.isEmpty() || ext.name.contains(normalizedQuery, ignoreCase = true)
+            val matchesQuery = normalizedQuery.isEmpty() ||
+                ext.name.contains(normalizedQuery, ignoreCase = true) ||
+                ext.packageName.contains(normalizedQuery, ignoreCase = true)
             val matchesLang = language == null || language in ext.languages
             matchesQuery && matchesLang
         }
     }
+
+    val visibleAvailable = remember(allShownAvailable, visibleLimit) {
+        allShownAvailable.take(visibleLimit)
+    }
+    val remainingCount = (allShownAvailable.size - visibleAvailable.size).coerceAtLeast(0)
 
     fun updateRepos(list: List<String>) {
         MangaExtensionsRepository.save(list)
@@ -157,24 +187,24 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
     }
 
     NuvioScreen {
-        item(key = "header") {
+        item(key = "header", contentType = "header") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 NuvioBackButton(onClick = onBack)
                 Text("Mihon Extensions", style = MaterialTheme.typography.titleLarge, color = textColor)
             }
         }
 
-        item(key = "add") {
+        item(key = "add", contentType = "input") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    placeholder = { Text("Repository URL") },
+                    placeholder = { Text("Repository URL (e.g. Keiyoushi index.min.json)") },
                 )
                 TextButton(
-                    enabled = input.trim().startsWith("https://"),
+                    enabled = input.trim().startsWith("https://") || input.trim().startsWith("http://"),
                     onClick = {
                         updateRepos(repos + input.trim())
                         input = ""
@@ -183,7 +213,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
             }
         }
 
-        items(repos, key = { "repo-$it" }) { repo ->
+        items(repos, key = { "repo-$it" }, contentType = { "repo" }) { repo ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     repo,
@@ -197,17 +227,17 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
             }
         }
 
-        item(key = "search") {
+        item(key = "search", contentType = "input") {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Search extensions") },
+                placeholder = { Text("Search ${availableByNsfw.size + installedByNsfw.size} extensions") },
             )
         }
 
-        item(key = "filters") {
+        item(key = "filters", contentType = "filters") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "hide-nsfw") {
                     FilterChip(
@@ -235,9 +265,9 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
             }
         }
 
-        item(key = "installed-header") {
+        item(key = "installed-header", contentType = "section-header") {
             Text(
-                text = "INSTALLED",
+                text = "INSTALLED (${shownInstalled.size})",
                 style = MaterialTheme.typography.labelMedium,
                 color = secondaryColor,
                 modifier = Modifier.padding(top = 8.dp, start = 4.dp),
@@ -245,7 +275,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
         }
 
         if (shownInstalled.isEmpty()) {
-            item(key = "installed-empty") {
+            item(key = "installed-empty", contentType = "empty") {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
@@ -263,6 +293,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
             itemsIndexed(
                 items = shownInstalled,
                 key = { _, info -> "installed-${info.packageName}" },
+                contentType = { _, _ -> "installed-row" },
             ) { index, info ->
                 val isFirst = index == 0
                 val isLast = index == shownInstalled.lastIndex
@@ -357,20 +388,29 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
         }
 
         if (loading) {
-            item(key = "loading") {
-                CircularProgressIndicator(modifier = Modifier.padding(vertical = 8.dp))
+            item(key = "loading", contentType = "loading") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Loading repositories...", style = MaterialTheme.typography.bodySmall, color = secondaryColor)
+                }
             }
         }
-        if (failed) {
-            item(key = "failed") {
-                TextButton(onClick = { retry++ }) { Text("Couldn't load a repository. Retry") }
+        errorMessage?.let { msg ->
+            item(key = "failed", contentType = "error") {
+                TextButton(onClick = { retry++ }) {
+                    Text("$msg — Retry", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
 
-        if (repos.isNotEmpty() || shownAvailable.isNotEmpty()) {
-            item(key = "available-header") {
+        if (repos.isNotEmpty() || allShownAvailable.isNotEmpty()) {
+            item(key = "available-header", contentType = "section-header") {
                 Text(
-                    text = "AVAILABLE",
+                    text = "AVAILABLE (${allShownAvailable.size})",
                     style = MaterialTheme.typography.labelMedium,
                     color = secondaryColor,
                     modifier = Modifier.padding(top = 8.dp, start = 4.dp),
@@ -378,13 +418,14 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
             }
         }
 
-        if (shownAvailable.isNotEmpty()) {
+        if (visibleAvailable.isNotEmpty()) {
             itemsIndexed(
-                items = shownAvailable,
+                items = visibleAvailable,
                 key = { _, ext -> "avail-${ext.packageName}" },
+                contentType = { _, _ -> "available-row" },
             ) { index, extension ->
                 val isFirst = index == 0
-                val isLast = index == shownAvailable.lastIndex
+                val isLast = index == visibleAvailable.lastIndex && remainingCount == 0
                 val shape = RoundedCornerShape(
                     topStart = if (isFirst) 16.dp else 0.dp,
                     topEnd = if (isFirst) 16.dp else 0.dp,
@@ -438,8 +479,28 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                     }
                 }
             }
+
+            if (remainingCount > 0) {
+                item(key = "load-more", contentType = "action") {
+                    Surface(
+                        shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            TextButton(
+                                onClick = { visibleLimit += PAGE_INCREMENT },
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            ) {
+                                Text("Show more ($remainingCount remaining)")
+                            }
+                        }
+                    }
+                }
+            }
         } else if (!loading && repos.isNotEmpty()) {
-            item(key = "available-empty") {
+            item(key = "available-empty", contentType = "empty") {
                 Text(
                     text = "No available extensions match filters",
                     style = MaterialTheme.typography.bodyMedium,

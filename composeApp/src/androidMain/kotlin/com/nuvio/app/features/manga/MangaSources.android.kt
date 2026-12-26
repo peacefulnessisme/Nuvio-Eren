@@ -141,13 +141,25 @@ actual object MangaSources {
     }
 
     private val trustStore
-        get() = app!!.getSharedPreferences("nuvio_manga_trust", Context.MODE_PRIVATE)
+        get() = app?.getSharedPreferences("nuvio_manga_trust", Context.MODE_PRIVATE)
 
-    private fun packages(): List<PackageInfo> = app!!.packageManager
-        .getInstalledPackages(
-            PackageManager.GET_CONFIGURATIONS or PackageManager.GET_META_DATA or PackageManager.GET_SIGNATURES,
-        )
-        .filter { info -> info.reqFeatures.orEmpty().any { it.name == "tachiyomi.extension" } }
+    private fun packages(): List<PackageInfo> {
+        val pm = app?.packageManager ?: return emptyList()
+        val baseList = runCatching {
+            pm.getInstalledPackages(PackageManager.GET_CONFIGURATIONS)
+        }.getOrElse { return emptyList() }
+
+        return baseList.mapNotNull { info ->
+            val isExtension = info.reqFeatures.orEmpty().any { it.name == "tachiyomi.extension" }
+            if (!isExtension) return@mapNotNull null
+            runCatching {
+                pm.getPackageInfo(
+                    info.packageName,
+                    PackageManager.GET_CONFIGURATIONS or PackageManager.GET_META_DATA or PackageManager.GET_SIGNATURES,
+                )
+            }.getOrNull()
+        }
+    }
 
     // Trust is tied to the signing certificate, so a re-signed APK has to be trusted again.
     private fun key(info: PackageInfo): String {
@@ -158,7 +170,7 @@ actual object MangaSources {
 
     actual fun trust(packageName: String) {
         val info = packages().firstOrNull { it.packageName == packageName } ?: return
-        trustStore.edit().putBoolean(key(info), true).apply()
+        trustStore?.edit()?.putBoolean(key(info), true)?.apply()
     }
 
     actual fun uninstall(packageName: String) {
@@ -195,7 +207,7 @@ actual object MangaSources {
                 val version = info.versionName.orEmpty()
                 val baseLanguages = inferredLanguages(info.packageName, meta)
                 val key = key(info)
-                if (!trustStore.getBoolean(key, false)) {
+                if (trustStore?.getBoolean(key, false) != true) {
                     return@mapNotNull MangaExtensionInfo(
                         packageName = info.packageName,
                         name = name,

@@ -2,7 +2,6 @@ package com.nuvio.app.features.manga
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
@@ -30,52 +29,61 @@ import kotlinx.coroutines.delay
 
 private val Genres = listOf(
     "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mystery",
-    "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller",
-)
-
-private val Sections = listOf(
-    "trending" to "Trending Manga",
-    "popular" to "Popular Manga",
-    "updated" to "Recently Updated",
-    "latest" to "Latest Releases",
+    "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller",
 )
 
 @Composable
-fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {}, onExtensionsClick: () -> Unit = {}) {
-    var showSources by rememberSaveable { mutableStateOf(false) }
-    if (showSources) {
-        MangaSourcesScreen(onBack = { showSources = false }, modifier = modifier)
-        return
-    }
+fun MangaScreen(
+    modifier: Modifier = Modifier,
+    onMangaClick: (Manga) -> Unit = {},
+    onExtensionsClick: () -> Unit = {},
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(MangaRepository.cachedHome().isEmpty()) }
     var failed by remember { mutableStateOf(false) }
-    var rows by remember { mutableStateOf<List<Pair<String, List<Manga>>>>(emptyList()) }
+    var rows by remember {
+        mutableStateOf<List<Pair<String, List<Manga>>>>(
+            MangaRepository.cachedHome().let { cached ->
+                MangaRepository.Catalogs.mapNotNull { cat ->
+                    cached[cat.key]?.takeIf { it.isNotEmpty() }?.let { cat.title to it }
+                }
+            },
+        )
+    }
 
     LaunchedEffect(query, genre, retry) {
-        loading = true
         failed = false
-        rows = emptyList()
         try {
-            rows = if (query.isBlank() && genre == null) {
-                val home = MangaRepository.home()
-                Sections.map { (key, title) -> title to home[key].orEmpty() }
+            if (query.isBlank() && genre == null) {
+                if (rows.isEmpty()) loading = true
+                MangaRepository.homeProgressive { homeMap ->
+                    val nextRows = MangaRepository.Catalogs.mapNotNull { cat ->
+                        homeMap[cat.key]?.takeIf { it.isNotEmpty() }?.let { cat.title to it }
+                    }
+                    if (nextRows.isNotEmpty()) {
+                        rows = nextRows
+                        loading = false
+                    }
+                }
             } else {
-                delay(400)
-                listOf("Results" to MangaRepository.search(query, genre))
-            }.filter { it.second.isNotEmpty() }
+                loading = true
+                rows = emptyList()
+                delay(350)
+                rows = listOf("Results" to MangaRepository.search(query, genre))
+                    .filter { it.second.isNotEmpty() }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failed = true
+            if (rows.isEmpty()) failed = true
         }
         loading = false
     }
 
     NuvioScreen(modifier = modifier) {
-        item(key = "search") {
+        item(key = "search", contentType = "search") {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -84,14 +92,9 @@ fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {
                 placeholder = { Text("Search manga") },
             )
         }
-        item(key = "sources") {
-            Row {
-                TextButton(onClick = { showSources = true }) { Text("Sources") }
-            }
-        }
-        item(key = "genres") {
+        item(key = "genres", contentType = "genres") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(Genres) { name ->
+                items(Genres, key = { "genre-$it" }) { name ->
                     FilterChip(
                         selected = genre == name,
                         onClick = { genre = if (genre == name) null else name },
@@ -100,8 +103,8 @@ fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {
                 }
             }
         }
-        if (loading || failed || rows.isEmpty()) {
-            item(key = "status") {
+        if ((loading && rows.isEmpty()) || failed || (rows.isEmpty() && !loading)) {
+            item(key = "status", contentType = "status") {
                 Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     when {
                         loading -> CircularProgressIndicator()
@@ -112,16 +115,16 @@ fun MangaScreen(modifier: Modifier = Modifier, onMangaClick: (Manga) -> Unit = {
             }
         }
         rows.forEach { (title, manga) ->
-            item(key = "title-$title") {
+            item(key = "title-$title", contentType = "section-title") {
                 Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
             }
-            item(key = "row-$title") {
+            item(key = "row-$title", contentType = "section-row") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(manga, key = { it.id }) {
+                    items(manga, key = { "${title}-${it.id}" }, contentType = { "poster" }) { item ->
                         NuvioPosterCard(
-                            title = it.title.userPreferred,
-                            imageUrl = it.coverImage.extraLarge ?: it.coverImage.large,
-                            onClick = { onMangaClick(it) },
+                            title = item.title.userPreferred,
+                            imageUrl = item.coverImage.large ?: item.coverImage.extraLarge,
+                            onClick = { onMangaClick(item) },
                         )
                     }
                 }

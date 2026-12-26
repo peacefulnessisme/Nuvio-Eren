@@ -888,45 +888,49 @@ internal fun MangaChapterCard(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(14.dp)
-    val badge = listOfNotNull(chapter.volumeLabel, "C${chapter.numberLabel}").joinToString(" ")
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
-            .clickable(onClick = onClick),
+            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .width(108.dp)
-                .height(92.dp)
-                .clip(RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
-                .background(Color.White.copy(alpha = 0.08f)),
+        // Episode-style chapter number badge (no ugly repeated cover thumbnail)
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = Color.White.copy(alpha = 0.10f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+            modifier = Modifier.width(58.dp).height(52.dp),
         ) {
-            AsyncImage(
-                model = chapter.thumbnailUrl ?: fallbackCover,
-                contentDescription = chapter.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = Color.Black.copy(alpha = 0.72f),
-                modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = badge,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = chapter.volumeLabel ?: "CH",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.62f),
+                    maxLines = 1,
+                )
+                Text(
+                    text = chapter.numberLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
                     color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+
         Column(
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
@@ -944,8 +948,9 @@ internal fun MangaChapterCard(
                 chapter.releaseDate?.takeIf { it.isNotBlank() }?.let { date ->
                     Text(
                         text = date,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.60f),
+                        maxLines = 1,
                     )
                 }
                 chapter.rating?.let { MangaRatingBadge(it) }
@@ -954,9 +959,24 @@ internal fun MangaChapterCard(
                 Text(
                     text = chapter.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = Color.White.copy(alpha = 0.70f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = Color.White.copy(alpha = 0.10f),
+            modifier = Modifier.size(34.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                    contentDescription = "Read",
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }

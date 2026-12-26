@@ -1,6 +1,9 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -8,6 +11,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.nuvio.app.features.manga.MangaReaderSettingsControls
 import androidx.compose.foundation.lazy.LazyListScope
@@ -46,15 +50,41 @@ internal fun LazyListScope.playbackSettingsContent(
                     var showManga by remember { mutableStateOf(false) }
                     SettingsNavigationRow(
                         title = "Manga",
-                        description = "Reader layout, zoom and line sharpen",
+                        description = "Reading mode, page scale previews, line sharpen and comfort",
                         isTablet = isTablet,
                         onClick = { showManga = true },
                     )
                     if (showManga) {
-                        Dialog(onDismissRequest = { showManga = false }) {
-                            Surface(shape = MaterialTheme.shapes.large) {
-                                Column(Modifier.verticalScroll(rememberScrollState())) {
-                                    MangaReaderSettingsControls(isTablet = false)
+                        Dialog(
+                            onDismissRequest = { showManga = false },
+                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+                        ) {
+                            Surface(
+                                shape = MaterialTheme.shapes.extraLarge,
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.94f)
+                                    .fillMaxHeight(0.86f),
+                            ) {
+                                Column {
+                                    androidx.compose.foundation.layout.Row(
+                                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                                    ) {
+                                        androidx.compose.material3.Text(
+                                            text = "Manga Reader Settings",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        androidx.compose.material3.TextButton(onClick = { showManga = false }) {
+                                            androidx.compose.material3.Text("Done")
+                                        }
+                                    }
+                                    androidx.compose.material3.HorizontalDivider()
+                                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                                        MangaReaderSettingsControls(isTablet = false)
+                                    }
                                 }
                             }
                         }

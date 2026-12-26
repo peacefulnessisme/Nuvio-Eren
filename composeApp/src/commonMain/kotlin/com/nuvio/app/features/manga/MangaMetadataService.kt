@@ -7,6 +7,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -18,10 +21,11 @@ import kotlinx.serialization.json.put
 
 object MangaMetadataService {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+    private val cacheLock = Mutex()
     private val cache = mutableMapOf<Int, MangaRichMetadata>()
 
     suspend fun load(manga: MangaDetails): MangaRichMetadata {
-        cache[manga.id]?.let { return it }
+        cacheLock.withLock { cache[manga.id] }?.let { return it }
         val searchTitle = manga.title.english?.takeIf { it.isNotBlank() }
             ?: manga.title.userPreferred.takeIf { it.isNotBlank() }
             ?: manga.title.romaji.orEmpty()
@@ -73,7 +77,7 @@ object MangaMetadataService {
         }
 
         if (result.ratings.isNotEmpty() || result.chapters.isNotEmpty()) {
-            cache[manga.id] = result
+            cacheLock.withLock { cache[manga.id] = result }
         }
         return result
     }
@@ -185,7 +189,7 @@ object MangaMetadataService {
                             key = volStr,
                             label = "Volume $volStr",
                             volumeNumber = volNum,
-                            coverUrl = "https://uploads.mangadex.org/covers/$mdId/$fileName.512.jpg",
+                            coverUrl = "https://uploads.mangadex.org/covers/$mdId/$fileName.256.jpg",
                         )
                     }.distinctBy { it.key }
                         .sortedBy { it.volumeNumber ?: Double.MAX_VALUE }
@@ -308,7 +312,7 @@ object MangaMetadataService {
     }
 
     private suspend fun <T> safeFetch(block: suspend () -> T?): T? = try {
-        block()
+        withTimeoutOrNull(5_000L) { block() }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
