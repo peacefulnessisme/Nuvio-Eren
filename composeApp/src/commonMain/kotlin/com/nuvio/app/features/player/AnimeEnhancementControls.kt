@@ -18,8 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,8 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_quality
-import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_performance
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_balanced
+import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_performance
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_desc
 import nuvio.composeapp.generated.resources.player_anime_sharpen_mode_title
 import nuvio.composeapp.generated.resources.action_close
@@ -70,18 +68,8 @@ internal fun AnimeEnhancementBadge(
     modifier: Modifier = Modifier,
 ) {
     if (status == null) return
-    val playerSettings by PlayerSettingsRepository.uiState.collectAsState()
     Text(
-        text = "${if (status.lineSharpen) {
-            val modeLabel = when (playerSettings.androidAnimeSharpenMode) {
-                AnimeSharpenModePerformance -> Res.string.player_anime_sharpen_mode_performance
-                AnimeSharpenModeBalanced -> Res.string.player_anime_sharpen_mode_balanced
-                else -> Res.string.player_anime_sharpen_mode_quality
-            }
-            stringResource(modeLabel)
-        } else {
-            stringResource(Res.string.player_anime4k_title)
-        }} · ${animeEnhancementSummary(status)}",
+        text = "${stringResource(Res.string.player_anime4k_title)} · ${animeEnhancementSummary(status)}",
         color = Color.White.copy(alpha = 0.92f),
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
