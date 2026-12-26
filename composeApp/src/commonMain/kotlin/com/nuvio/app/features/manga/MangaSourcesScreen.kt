@@ -147,11 +147,12 @@ fun MangaSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     NuvioScreen(modifier = modifier) {
         item(key = "header") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NuvioBackButton(onClick = goBack)
+                FrostedBackButton(onClick = goBack, size = 42.dp)
                 Text(
                     source?.name ?: "Sources",
                     style = MaterialTheme.typography.titleLarge,
-                    color = textColor,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
                 )
             }
         }
@@ -162,11 +163,24 @@ fun MangaSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text("Search this source") },
+                    shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text("Search this source", color = Color.White.copy(alpha = 0.45f)) },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.60f))
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.White.copy(alpha = 0.68f),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedContainerColor = MangaGlass.GlassFill,
+                        unfocusedContainerColor = MangaGlass.GlassFillSubtle,
+                        cursorColor = Color.White,
+                    ),
                 )
             }
         }
-        if (loading) item(key = "loading") { CircularProgressIndicator() }
+        if (loading) item(key = "loading") { CircularProgressIndicator(color = Color.White) }
         error?.let { message -> item(key = "error") { Text(message, color = MaterialTheme.colorScheme.error) } }
 
         when {
@@ -375,28 +389,26 @@ private fun SourceMangaDetailsContent(
                             },
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color.White.copy(alpha = 0.35f),
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                focusedBorderColor = Color.White.copy(alpha = 0.55f),
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
                                 focusedTextColor = Color.White,
                                 unfocusedTextColor = Color.White,
-                                focusedContainerColor = Color.White.copy(alpha = 0.06f),
-                                unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
+                                focusedContainerColor = MangaGlass.GlassFill,
+                                unfocusedContainerColor = MangaGlass.GlassFillSubtle,
+                                cursorColor = Color.White,
                             ),
                         )
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White.copy(alpha = 0.06f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                            modifier = Modifier.height(52.dp).clickable(onClick = onToggleSort),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .height(52.dp)
+                                .frostedGlass(RoundedCornerShape(12.dp), fill = MangaGlass.GlassFillSubtle)
+                                .clickable(onClick = onToggleSort)
+                                .padding(horizontal = 12.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text("Sort", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                            }
+                            Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text("Sort", style = MaterialTheme.typography.labelLarge, color = Color.White)
                         }
                     }
                 }
@@ -440,7 +452,7 @@ private fun SourceMangaDetailsContent(
             }
         }
 
-        NuvioBackButton(
+        FrostedBackButton(
             onClick = onBack,
             modifier = Modifier
                 .padding(top = topPadding)

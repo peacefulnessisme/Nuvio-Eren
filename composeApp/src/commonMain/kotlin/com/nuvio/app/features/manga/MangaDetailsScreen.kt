@@ -63,13 +63,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioPosterCard
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.details.components.ExpandableDescription
@@ -121,16 +121,20 @@ fun MangaDetailsScreen(
         return
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.nuvio.colors.background)) {
+    Box(Modifier.fillMaxSize().background(MangaGlass.SurfaceDark)) {
         if (details == null) {
             Box(Modifier.align(Alignment.Center)) {
                 if (failed) {
-                    TextButton(onClick = { retry++ }) { Text("Couldn't load manga. Retry") }
+                    FrostedFilterPill(
+                        label = "Couldn't load manga • Retry",
+                        selected = true,
+                        onClick = { retry++ },
+                    )
                 } else {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(color = Color.White)
                 }
             }
-            NuvioBackButton(
+            FrostedBackButton(
                 onClick = onBack,
                 modifier = Modifier
                     .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
@@ -172,30 +176,24 @@ private fun MangaDetailsContent(
 
     val volumes = remember(richMeta) { richMeta?.volumes.orEmpty() }
     val allChapters = remember(richMeta) { richMeta?.chapters.orEmpty() }
+    val logoUrl = richMeta?.logoUrl?.takeIf { it.isNotBlank() }
+    var logoLoadError by remember(manga.id, logoUrl) { mutableStateOf(false) }
 
-    var selectedVolumeKey by remember(manga.id) { mutableStateOf<String?>(null) }
     var chapterQuery by remember(manga.id) { mutableStateOf("") }
     var descending by remember(manga.id) { mutableStateOf(false) }
     var showGoToDialog by remember(manga.id) { mutableStateOf(false) }
     var goToInput by remember(manga.id) { mutableStateOf("") }
 
-    val effectiveVolumeKey = remember(volumes, selectedVolumeKey) {
-        when {
-            selectedVolumeKey != null && volumes.any { it.key == selectedVolumeKey } -> selectedVolumeKey
-            volumes.size > 1 -> volumes.first().key
-            else -> null
-        }
-    }
-
-    val filteredChapters = remember(allChapters, effectiveVolumeKey, chapterQuery, descending) {
+    val filteredChapters = remember(allChapters, chapterQuery, descending) {
         val q = chapterQuery.trim()
-        val list = allChapters.filter { ch ->
-            val volOk = effectiveVolumeKey == null || ch.volumeKey == effectiveVolumeKey
-            val qOk = q.isEmpty() ||
+        val list = if (q.isEmpty()) {
+            allChapters
+        } else {
+            allChapters.filter { ch ->
                 ch.title.contains(q, ignoreCase = true) ||
-                ch.numberLabel.contains(q, ignoreCase = true) ||
-                ch.description.orEmpty().contains(q, ignoreCase = true)
-            volOk && qOk
+                    ch.numberLabel.contains(q, ignoreCase = true) ||
+                    ch.description.orEmpty().contains(q, ignoreCase = true)
+            }
         }
         if (descending) list.reversed() else list
     }
@@ -256,13 +254,26 @@ private fun MangaDetailsContent(
     if (showGoToDialog) {
         AlertDialog(
             onDismissRequest = { showGoToDialog = false },
+            containerColor = Color(0xEC121216),
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
             title = { Text("Go to chapter") },
             text = {
                 OutlinedTextField(
                     value = goToInput,
                     onValueChange = { goToInput = it },
                     singleLine = true,
-                    placeholder = { Text("Chapter number (e.g. 12)") },
+                    shape = RoundedCornerShape(14.dp),
+                    placeholder = { Text("Chapter number (e.g. 12)", color = Color.White.copy(alpha = 0.45f)) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.White.copy(alpha = 0.65f),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedContainerColor = MangaGlass.GlassFill,
+                        unfocusedContainerColor = MangaGlass.GlassFillSubtle,
+                        cursorColor = Color.White,
+                    ),
                 )
             },
             confirmButton = {
@@ -270,65 +281,79 @@ private fun MangaDetailsContent(
                     onClick = {
                         val target = goToInput.trim()
                         if (target.isNotEmpty()) {
-                            selectedVolumeKey = null
                             chapterQuery = target
                         }
                         goToInput = ""
                         showGoToDialog = false
                     },
-                ) { Text("Go") }
+                ) { Text("Go", color = Color.White) }
             },
             dismissButton = {
-                TextButton(onClick = { showGoToDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showGoToDialog = false }) { Text("Cancel", color = Color.White.copy(alpha = 0.72f)) }
             },
         )
     }
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // Full-bleed hero matching Screenshot 4
-            item(key = "hero") {
-                Box(Modifier.fillMaxWidth().height(340.dp)) {
-                    if (heroImage != null) {
-                        AsyncImage(
-                            model = heroImage,
-                            contentDescription = manga.title.userPreferred,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
-                    Box(
-                        Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Black.copy(alpha = 0.2f),
-                                    Color.Transparent,
-                                    background.copy(alpha = 0.65f),
-                                    background,
+    MangaGlassBackdropContainer(
+        background = {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().background(background),
+                contentPadding = PaddingValues(bottom = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Full-bleed hero with official title logo (matching DetailHero)
+                item(key = "hero") {
+                    Box(Modifier.fillMaxWidth().height(340.dp)) {
+                        if (heroImage != null) {
+                            AsyncImage(
+                                model = heroImage,
+                                contentDescription = manga.title.userPreferred,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.2f),
+                                        Color.Transparent,
+                                        background.copy(alpha = 0.65f),
+                                        background,
+                                    ),
                                 ),
                             ),
-                        ),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = side, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = manga.title.userPreferred,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = textColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(horizontal = side, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (logoUrl != null && !logoLoadError) {
+                                AsyncImage(
+                                    model = logoUrl,
+                                    contentDescription = manga.title.userPreferred,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.72f)
+                                        .height(82.dp),
+                                    alignment = Alignment.CenterStart,
+                                    contentScale = ContentScale.Fit,
+                                    onError = { logoLoadError = true },
+                                )
+                            } else {
+                                Text(
+                                    text = manga.title.userPreferred,
+                                    style = MaterialTheme.typography.displaySmall,
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -523,87 +548,23 @@ private fun MangaDetailsContent(
                 }
             }
 
-            // Volumes poster cards row matching Screenshot 1 "Seasons"
-            if (volumes.isNotEmpty()) {
-                item(key = "volumes-header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = side),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Volumes",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = textColor,
-                        )
-                        if (volumes.size > 1) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color.Transparent,
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                                modifier = Modifier.clickable {
-                                    selectedVolumeKey = if (effectiveVolumeKey == null) volumes.first().key else null
-                                },
-                            ) {
-                                Text(
-                                    text = if (effectiveVolumeKey == null) "All Volumes" else "Show All",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = textColor.copy(alpha = 0.85f),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item(key = "volumes-row") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = side),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(volumes, key = { "vol-${it.key}" }) { vol ->
-                            val selected = effectiveVolumeKey == vol.key
-                            Column(
-                                modifier = Modifier
-                                    .width(104.dp)
-                                    .clickable { selectedVolumeKey = vol.key },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(0.68f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .border(
-                                            width = if (selected) 2.dp else 1.dp,
-                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.14f),
-                                            shape = RoundedCornerShape(10.dp),
-                                        ),
-                                ) {
-                                    AsyncImage(
-                                        model = vol.coverUrl ?: cover,
-                                        contentDescription = vol.label,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop,
-                                    )
-                                }
-                                Text(
-                                    text = vol.label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) Color.White else secondaryColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+            // Chapters header (Volumes carousel and Show All button removed as requested)
+            item(key = "chapters-header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = side),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Chapters:",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textColor,
+                    )
                 }
             }
 
-            // Search + Go to + Sort bar matching Screenshot 1
+            // Search + Go to + Sort bar with liquid glass styling
             item(key = "chapter-controls") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = side),
@@ -639,38 +600,36 @@ private fun MangaDetailsContent(
                             },
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color.White.copy(alpha = 0.35f),
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                focusedBorderColor = Color.White.copy(alpha = 0.55f),
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
                                 focusedTextColor = Color.White,
                                 unfocusedTextColor = Color.White,
-                                focusedContainerColor = Color.White.copy(alpha = 0.06f),
-                                unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
+                                focusedContainerColor = MangaGlass.GlassFill,
+                                unfocusedContainerColor = MangaGlass.GlassFillSubtle,
+                                cursorColor = Color.White,
                             ),
                         )
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White.copy(alpha = 0.06f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                            modifier = Modifier.height(52.dp).clickable { showGoToDialog = true },
+                        Box(
+                            modifier = Modifier
+                                .height(52.dp)
+                                .frostedGlass(RoundedCornerShape(12.dp), fill = MangaGlass.GlassFillSubtle)
+                                .clickable { showGoToDialog = true }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
-                                Text("Go to", style = MaterialTheme.typography.labelLarge, color = textColor)
-                            }
+                            Text("Go to", style = MaterialTheme.typography.labelLarge, color = textColor)
                         }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White.copy(alpha = 0.06f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                            modifier = Modifier.height(52.dp).clickable { descending = !descending },
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .height(52.dp)
+                                .frostedGlass(RoundedCornerShape(12.dp), fill = MangaGlass.GlassFillSubtle)
+                                .clickable { descending = !descending }
+                                .padding(horizontal = 12.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = textColor, modifier = Modifier.size(16.dp))
-                                Text("Sort", style = MaterialTheme.typography.labelLarge, color = textColor)
-                            }
+                            Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = textColor, modifier = Modifier.size(16.dp))
+                            Text("Sort", style = MaterialTheme.typography.labelLarge, color = textColor)
                         }
                     }
 
@@ -679,7 +638,11 @@ private fun MangaDetailsContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "${filteredChapters.size} of ${allChapters.size} chapters",
+                            text = if (chapterQuery.isBlank()) {
+                                "${allChapters.size} chapters"
+                            } else {
+                                "${filteredChapters.size} of ${allChapters.size} chapters"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = secondaryColor,
                         )
@@ -784,40 +747,48 @@ private fun MangaDetailsContent(
             }
         }
 
-        // Sticky top bar appearing smoothly on scroll (matching Screenshot 1)
-        AnimatedVisibility(
-            visible = showStickyTitle,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(background.copy(alpha = 0.94f))
-                    .padding(top = topPadding)
-                    .height(56.dp)
-                    .padding(horizontal = 56.dp),
-                contentAlignment = Alignment.Center,
+        },
+        overlay = {
+            // Sticky top bar appearing smoothly on scroll with real liquid glass
+            AnimatedVisibility(
+                visible = showStickyTitle,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter),
             ) {
-                Text(
-                    text = manga.title.userPreferred,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = textColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .frostedGlass(
+                            shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                            fill = MangaGlass.GlassFillStrong,
+                            strongBorder = false,
+                            blurRadius = 18.dp,
+                        )
+                        .padding(top = topPadding)
+                        .height(56.dp)
+                        .padding(horizontal = 56.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = manga.title.userPreferred,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-        }
 
-        FrostedBackButton(
-            onClick = onBack,
-            modifier = Modifier
-                .padding(top = topPadding)
-                .padding(12.dp),
-        )
-    }
+            FrostedBackButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .padding(top = topPadding)
+                    .padding(12.dp),
+            )
+        },
+    )
 }
 
 @Composable
@@ -926,29 +897,6 @@ private fun PillRatingLogo(shortLabel: String, bg: Color) {
 }
 
 @Composable
-private fun CircleDetailAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = CircleShape,
-        color = Color.White.copy(alpha = 0.08f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-        modifier = Modifier.size(46.dp).clickable(onClick = onClick),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = Color.White,
-                modifier = Modifier.size(21.dp),
-            )
-        }
-    }
-}
-
-@Composable
 internal fun MangaChapterCard(
     chapter: MangaChapterMeta,
     fallbackCover: String?,
@@ -956,41 +904,57 @@ internal fun MangaChapterCard(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(16.dp)
+    val thumbUrl = chapter.thumbnailUrl?.takeIf { it.isNotBlank() } ?: fallbackCover?.takeIf { it.isNotBlank() }
+    val badgeText = listOfNotNull(chapter.volumeLabel, "CH ${chapter.numberLabel}").joinToString(" ")
     Row(
         modifier = modifier
             .fillMaxWidth()
             .frostedGlass(shape = shape, fill = MangaGlass.GlassFill)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Episode-style chapter number badge (no ugly repeated cover thumbnail)
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = Color.White.copy(alpha = 0.10f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-            modifier = Modifier.width(58.dp).height(52.dp),
+        // Episode-style chapter image thumbnail
+        Box(
+            modifier = Modifier
+                .width(108.dp)
+                .height(68.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.08f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+            if (thumbUrl != null) {
+                AsyncImage(
+                    model = thumbUrl,
+                    contentDescription = chapter.title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)),
+                        ),
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(5.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
             ) {
                 Text(
-                    text = chapter.volumeLabel ?: "CH",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.62f),
-                    maxLines = 1,
-                )
-                Text(
-                    text = chapter.numberLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
+                    text = badgeText,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1032,19 +996,18 @@ internal fun MangaChapterCard(
             }
         }
 
-        Surface(
-            shape = CircleShape,
-            color = Color.White.copy(alpha = 0.10f),
-            modifier = Modifier.size(34.dp),
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .frostedGlass(CircleShape, fill = MangaGlass.GlassFillSubtle, blurRadius = 8.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                    contentDescription = "Read",
-                    tint = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                contentDescription = "Read",
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }

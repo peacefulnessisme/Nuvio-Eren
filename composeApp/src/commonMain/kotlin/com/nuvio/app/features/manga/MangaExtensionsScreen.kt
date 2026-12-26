@@ -113,8 +113,15 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 lastErr = e.message?.take(120) ?: "Couldn't load a repository"
             }
         }
-        extensions = withContext(Dispatchers.Default) {
-            collected.distinctBy { it.packageName }.sortedBy { it.name.lowercase() }
+        extensions = try {
+            withContext(Dispatchers.Default) {
+                collected.distinctBy { it.packageName }
+                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            collected.distinctBy { it.packageName }
         }
         errorMessage = lastErr
         loading = false
@@ -288,16 +295,16 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                     )
                 }
                 if (languages.isNotEmpty()) {
-                    item(key = "lang-all") {
+                    item(key = "lang-filter-all") {
                         FrostedFilterPill(
                             label = "All",
                             selected = language == null,
                             onClick = { language = null },
                         )
                     }
-                    items(languages, key = { "lang-$it" }) { code ->
+                    items(languages, key = { "lang-code-$it" }) { code ->
                         FrostedFilterPill(
-                            label = code,
+                            label = if (code.equals("all", ignoreCase = true)) "Multi" else code,
                             selected = language == code,
                             onClick = { language = if (language == code) null else code },
                         )
@@ -319,8 +326,8 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
             item(key = "installed-empty", contentType = "empty") {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().frostedGlass(RoundedCornerShape(16.dp), fill = MangaGlass.GlassFillSubtle),
                 ) {
                     Text(
                         text = if (installed.isEmpty()) "No extensions installed on this device" else "No installed extensions match filters",
@@ -362,12 +369,12 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
 
                 Surface(
                     shape = shape,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().frostedGlass(shape, fill = MangaGlass.GlassFillSubtle),
                 ) {
                     Column {
                         if (!isFirst) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -415,7 +422,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                                             MangaSources.trust(info.packageName)
                                             installedReload++
                                         },
-                                    ) { Text("Trust") }
+                                    ) { Text("Trust", color = Color.White) }
                                 }
                                 TextButton(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -435,7 +442,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                     Text("Loading repositories...", style = MaterialTheme.typography.bodySmall, color = secondaryColor)
                 }
             }
@@ -480,12 +487,12 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 }
                 Surface(
                     shape = shape,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().frostedGlass(shape, fill = MangaGlass.GlassFillSubtle),
                 ) {
                     Column {
                         if (!isFirst) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -514,7 +521,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                                 )
                             }
                             TextButton(onClick = { runCatching { uriHandler.openUri(extension.apkUrl) } }) {
-                                Text("Download")
+                                Text("Download", color = Color.White)
                             }
                         }
                     }
@@ -523,18 +530,19 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
 
             if (remainingCount > 0) {
                 item(key = "load-more", contentType = "action") {
+                    val shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
                     Surface(
-                        shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = shape,
+                        color = Color.Transparent,
+                        modifier = Modifier.fillMaxWidth().frostedGlass(shape, fill = MangaGlass.GlassFillSubtle),
                     ) {
                         Column {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                             TextButton(
                                 onClick = { visibleLimit += PAGE_INCREMENT },
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             ) {
-                                Text("Show more ($remainingCount remaining)")
+                                Text("Show more ($remainingCount remaining)", color = Color.White)
                             }
                         }
                     }

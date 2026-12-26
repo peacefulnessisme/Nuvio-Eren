@@ -19,8 +19,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -32,17 +34,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
+import com.nuvio.app.core.ui.glass.ambientLiquidGlass
+import com.nuvio.app.core.ui.glass.nuvioBackdropSource
+import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 
-/** Shared frosted / liquid glass styling matching the app's reference screenshots. */
+/** Shared liquid glass styling wired into the app's real [ambientLiquidGlass] system. */
 internal object MangaGlass {
     val SurfaceDark = Color(0xFF0A0A0D)
-    val GlassFill = Color(0xB8141418)
-    val GlassFillStrong = Color(0xD4101014)
-    val GlassFillSubtle = Color(0x661C1C22)
+    val GlassFill = Color(0x52121216)
+    val GlassFillStrong = Color(0x78101014)
+    val GlassFillSubtle = Color(0x381C1C22)
+    val GlassRim = Color.White.copy(alpha = 0.22f)
+    val GlassRimStrong = Color.White.copy(alpha = 0.34f)
 
     val GlassBorderBrush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.28f),
+            Color.White.copy(alpha = 0.26f),
             Color.White.copy(alpha = 0.08f),
             Color.White.copy(alpha = 0.18f),
         ),
@@ -50,27 +58,70 @@ internal object MangaGlass {
 
     val GlassBorderStrongBrush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.42f),
-            Color.White.copy(alpha = 0.10f),
+            Color.White.copy(alpha = 0.40f),
+            Color.White.copy(alpha = 0.12f),
             Color.White.copy(alpha = 0.24f),
         ),
     )
 }
 
+/**
+ * Applies the app's real liquid glass surface (backdrop blur, vibrancy, lens refraction,
+ * edge highlight) when a [LocalLiquidGlassBackdrop] is present, with a graceful frosted
+ * fallback on older devices or surfaces without a live backdrop.
+ */
 internal fun Modifier.frostedGlass(
     shape: Shape,
     fill: Color = MangaGlass.GlassFill,
     strongBorder: Boolean = false,
-): Modifier = this
-    .clip(shape)
-    .background(fill, shape)
-    .border(
-        width = 1.dp,
-        brush = if (strongBorder) MangaGlass.GlassBorderStrongBrush else MangaGlass.GlassBorderBrush,
-        shape = shape,
-    )
+    blurRadius: Dp = 14.dp,
+): Modifier = composed {
+    val rimBrush = if (strongBorder) MangaGlass.GlassBorderStrongBrush else MangaGlass.GlassBorderBrush
+    clip(shape)
+        .ambientLiquidGlass(
+            shape = shape,
+            tint = fill,
+            fallback = fill.copy(alpha = (fill.alpha + 0.25f).coerceAtMost(0.88f)),
+            blurRadius = blurRadius,
+            refractionHeight = if (strongBorder) 10.dp else 7.dp,
+            refractionAmount = if (strongBorder) 14.dp else 10.dp,
+            withVibrancy = true,
+            withHighlight = true,
+            withShadow = false,
+            backdropOpacity = 0.72f,
+        )
+        .border(
+            width = if (strongBorder) 1.dp else 0.75.dp,
+            brush = rimBrush,
+            shape = shape,
+        )
+}
 
-/** Circular frosted-glass icon button (Back, Settings, Previous, Next, Refresh, Search, etc.). */
+/**
+ * Captures [background] into a [com.nuvio.app.core.ui.glass.NuvioBackdrop] and exposes it to
+ * [overlay] via [LocalLiquidGlassBackdrop] so all floating glass controls refract live content.
+ */
+@Composable
+internal fun MangaGlassBackdropContainer(
+    modifier: Modifier = Modifier,
+    background: @Composable BoxScope.() -> Unit,
+    overlay: @Composable BoxScope.() -> Unit,
+) {
+    val backdrop = rememberNuvioBackdrop()
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .nuvioBackdropSource(backdrop),
+            content = background,
+        )
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides backdrop) {
+            overlay()
+        }
+    }
+}
+
+/** Circular liquid-glass icon button (Back, Settings, Previous, Next, Refresh, Search, etc.). */
 @Composable
 internal fun FrostedCircleButton(
     icon: ImageVector,
@@ -92,11 +143,19 @@ internal fun FrostedCircleButton(
         enabled -> Color.White
         else -> Color.White.copy(alpha = 0.34f)
     }
+    val base = modifier.size(size)
     Box(
-        modifier = modifier
-            .size(size)
-            .frostedGlass(shape = CircleShape, fill = bg, strongBorder = active || enabled)
-            .clickable(enabled = enabled, onClick = onClick),
+        modifier = if (active) {
+            base
+                .clip(CircleShape)
+                .background(bg, CircleShape)
+                .border(1.dp, MangaGlass.GlassBorderStrongBrush, CircleShape)
+                .clickable(enabled = enabled, onClick = onClick)
+        } else {
+            base
+                .frostedGlass(shape = CircleShape, fill = bg, strongBorder = enabled, blurRadius = 10.dp)
+                .clickable(enabled = enabled, onClick = onClick)
+        },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -121,7 +180,7 @@ internal fun FrostedBackButton(
     size = size,
 )
 
-/** Translucent pill chip; pure white with black text when selected. */
+/** Translucent liquid-glass pill chip; pure white with black text when selected. */
 @Composable
 internal fun FrostedFilterPill(
     label: String,
@@ -130,12 +189,16 @@ internal fun FrostedFilterPill(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(50)
+    val base = modifier
     Box(
-        modifier = modifier
-            .frostedGlass(
-                shape = shape,
-                fill = if (selected) Color.White else MangaGlass.GlassFill,
-                strongBorder = selected,
+        modifier = (
+            if (selected) {
+                base.clip(shape)
+                    .background(Color.White, shape)
+                    .border(1.dp, MangaGlass.GlassBorderStrongBrush, shape)
+            } else {
+                base.frostedGlass(shape = shape, fill = MangaGlass.GlassFill, strongBorder = false, blurRadius = 10.dp)
+            }
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
@@ -151,7 +214,7 @@ internal fun FrostedFilterPill(
     }
 }
 
-/** Atmospheric full-screen blurred artwork background matching Details & Sources screenshots. */
+/** Atmospheric full-screen blurred artwork background wired into live [LocalLiquidGlassBackdrop]. */
 @Composable
 internal fun AmbientBackdrop(
     imageUrl: String?,
@@ -160,32 +223,35 @@ internal fun AmbientBackdrop(
     topAlpha: Float = 0.55f,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(modifier = modifier.fillMaxSize().background(MangaGlass.SurfaceDark)) {
-        if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize().blur(blurRadius),
-                contentScale = ContentScale.Crop,
-                alpha = 0.55f,
-            )
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Black.copy(alpha = 1f - topAlpha),
-                        Color(0xCC0D0D11),
-                        Color(0xF008080A),
+    MangaGlassBackdropContainer(
+        modifier = modifier.background(MangaGlass.SurfaceDark),
+        background = {
+            if (!imageUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().blur(blurRadius),
+                    contentScale = ContentScale.Crop,
+                    alpha = 0.55f,
+                )
+            }
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = 1f - topAlpha),
+                            Color(0xC20D0D11),
+                            Color(0xE808080A),
+                        ),
                     ),
                 ),
-            ),
-        )
-        content()
-    }
+            )
+        },
+        overlay = content,
+    )
 }
 
-/** Simple frosted card container matching the rounded glass tiles in screenshots. */
+/** Simple liquid-glass card container matching the app's rounded glass tiles. */
 @Composable
 internal fun FrostedCard(
     modifier: Modifier = Modifier,
@@ -221,3 +287,4 @@ internal fun FrostedSectionHeader(
         trailing?.invoke()
     }
 }
+

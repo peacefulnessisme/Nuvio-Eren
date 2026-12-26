@@ -97,6 +97,7 @@ data class MangaRichMetadata(
     val ratings: List<MangaExternalRating> = emptyList(),
     val volumes: List<MangaVolume> = emptyList(),
     val chapters: List<MangaChapterMeta> = emptyList(),
+    val logoUrl: String? = null,
 )
 
 @Serializable

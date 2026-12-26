@@ -35,6 +35,7 @@ object MangaMetadataService {
             val malDeferred = async { fetchMalRating(manga.idMal, searchTitle) }
             val kitsuDeferred = async { fetchKitsuRating(searchTitle) }
             val muDeferred = async { fetchMangaUpdatesRating(searchTitle) }
+            val logoDeferred = async { fetchLogoUrl(manga, searchTitle) }
             val mdDeferred = async { fetchMangaDex(manga, searchTitle, fallbackCover) }
 
             val md = mdDeferred.await()
@@ -73,6 +74,7 @@ object MangaMetadataService {
                 ratings = ratings,
                 volumes = volumes,
                 chapters = chapters,
+                logoUrl = logoDeferred.await(),
             )
         }
 
@@ -80,6 +82,36 @@ object MangaMetadataService {
             cacheLock.withLock { cache[manga.id] = result }
         }
         return result
+    }
+
+    /**
+     * Fetches the official transparent title logo via Cinemeta/Metahub (same CDN used by
+     * the app's movie/series detail hero) when a close title match exists.
+     */
+    private suspend fun fetchLogoUrl(manga: MangaDetails, title: String): String? = safeFetch {
+        if (title.isBlank()) return@safeFetch null
+        val candidates = listOfNotNull(
+            manga.title.english?.takeIf { it.isNotBlank() },
+            manga.title.userPreferred.takeIf { it.isNotBlank() },
+            manga.title.romaji?.takeIf { it.isNotBlank() },
+        ).distinct()
+        val expected = candidates.map(::normalize).filter { it.isNotBlank() }.toSet()
+
+        val url = "https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeQuery(title)}.json"
+        val root = json.parseToJsonElement(httpGetText(url)) as? JsonObject ?: return@safeFetch null
+        val metas = (root["metas"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+        if (metas.isEmpty()) return@safeFetch null
+
+        val match = metas.firstOrNull { meta ->
+            val name = meta.text("name")?.let(::normalize).orEmpty()
+            name.isNotBlank() && name in expected
+        } ?: metas.firstOrNull { meta ->
+            val name = meta.text("name")?.let(::normalize).orEmpty()
+            name.isNotBlank() && expected.any { name.startsWith(it) || it.startsWith(name) }
+        } ?: return@safeFetch null
+
+        val imdbId = match.text("id")?.takeIf { it.startsWith("tt") } ?: return@safeFetch null
+        "https://images.metahub.space/logo/medium/$imdbId/img"
     }
 
     private suspend fun fetchMalRating(idMal: Int?, title: String): MangaExternalRating? = safeFetch {
@@ -134,7 +166,7 @@ object MangaMetadataService {
         manga: MangaDetails,
         title: String,
         fallbackCover: String?,
-    ): MangaDexResult? = safeFetch {
+    ): MangaDexResult? = safeFetch(timeoutMs = 20_000L) {
         if (title.isBlank()) return@safeFetch null
         val searchUrl = "https://api.mangadex.org/manga?title=${encodeQuery(title)}&limit=5&includes[]=cover_art"
         val searchRoot = json.parseToJsonElement(httpGetText(searchUrl)) as? JsonObject ?: return@safeFetch null
@@ -175,71 +207,43 @@ object MangaMetadataService {
                 }
             }
             val coversDef = async {
-                safeFetch {
-                    val root = json.parseToJsonElement(
-                        httpGetText("https://api.mangadex.org/cover?manga[]=$mdId&limit=100&order[volume]=asc"),
-                    ) as? JsonObject ?: return@safeFetch emptyList()
-                    val data = (root["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-                    data.mapNotNull { item ->
-                        val cAttrs = item["attributes"] as? JsonObject ?: return@mapNotNull null
-                        val fileName = cAttrs.text("fileName") ?: return@mapNotNull null
-                        val volStr = cAttrs.text("volume")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                        val volNum = volStr.toDoubleOrNull()
-                        MangaVolume(
-                            key = volStr,
-                            label = "Volume $volStr",
-                            volumeNumber = volNum,
-                            coverUrl = "https://uploads.mangadex.org/covers/$mdId/$fileName.256.jpg",
-                        )
-                    }.distinctBy { it.key }
+                safeFetch(timeoutMs = 15_000L) {
+                    val allCovers = mutableListOf<MangaVolume>()
+                    var offset = 0
+                    val limit = 100
+                    while (offset < 500) {
+                        val root = json.parseToJsonElement(
+                            httpGetText(
+                                "https://api.mangadex.org/cover?manga[]=$mdId&limit=$limit&offset=$offset&order[volume]=asc",
+                            ),
+                        ) as? JsonObject ?: break
+                        val data = (root["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+                        if (data.isEmpty()) break
+                        data.forEach { item ->
+                            val cAttrs = item["attributes"] as? JsonObject ?: return@forEach
+                            val fileName = cAttrs.text("fileName") ?: return@forEach
+                            val volStr = cAttrs.text("volume")?.takeIf { it.isNotBlank() } ?: return@forEach
+                            val volNum = volStr.toDoubleOrNull()
+                            allCovers += MangaVolume(
+                                key = volStr,
+                                label = "Volume $volStr",
+                                volumeNumber = volNum,
+                                coverUrl = "https://uploads.mangadex.org/covers/$mdId/$fileName.256.jpg",
+                            )
+                        }
+                        val total = root.double("total")?.toInt() ?: break
+                        offset += data.size
+                        if (offset >= total) break
+                    }
+                    allCovers.distinctBy { it.key }
                         .sortedBy { it.volumeNumber ?: Double.MAX_VALUE }
                 }
             }
             val chaptersDef = async {
-                safeFetch {
-                    val url = "https://api.mangadex.org/manga/$mdId/feed" +
-                        "?translatedLanguage[]=en&order[chapter]=asc&limit=500" +
-                        "&contentRating[]=safe&contentRating[]=suggestive&includes[]=scanlation_group"
-                    val root = json.parseToJsonElement(httpGetText(url)) as? JsonObject ?: return@safeFetch emptyList()
-                    val data = (root["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-                    val grouped = linkedMapOf<String, MangaChapterMeta>()
-                    data.forEach { item ->
-                        val cAttrs = item["attributes"] as? JsonObject ?: return@forEach
-                        val id = item.text("id") ?: return@forEach
-                        val chStr = cAttrs.text("chapter")?.takeIf { it.isNotBlank() } ?: return@forEach
-                        val chNum = chStr.toDoubleOrNull()
-                        val volStr = cAttrs.text("volume")?.takeIf { it.isNotBlank() }
-                        val rawTitle = cAttrs.text("title")?.trim().orEmpty()
-                        val dateStr = cAttrs.text("publishAt")?.take(10)?.takeIf { it.isNotBlank() }
-                        val pages = cAttrs.text("pages")?.toIntOrNull()
-                        val groupName = (item["relationships"] as? JsonArray)
-                            ?.filterIsInstance<JsonObject>()
-                            ?.firstOrNull { it.text("type") == "scanlation_group" }
-                            ?.let { (it["attributes"] as? JsonObject)?.text("name") }
-                        val volKey = volStr ?: "all"
-                        val displayTitle = rawTitle.ifBlank { "Chapter $chStr" }
-                        val descParts = buildList {
-                            if (!groupName.isNullOrBlank()) add(groupName)
-                            if (pages != null && pages > 0) add("$pages pages")
-                            if (rawTitle.isBlank() && !seriesDesc.isNullOrBlank()) add(seriesDesc)
-                        }
-                        val meta = MangaChapterMeta(
-                            id = id,
-                            number = chNum,
-                            numberLabel = chStr,
-                            volumeKey = volKey,
-                            volumeLabel = volStr?.let { "V$it" },
-                            title = displayTitle,
-                            releaseDate = dateStr,
-                            description = descParts.joinToString("  •  ").takeIf { it.isNotBlank() },
-                            thumbnailUrl = null,
-                        )
-                        val existing = grouped[chStr]
-                        if (existing == null || (existing.title.startsWith("Chapter ") && rawTitle.isNotBlank())) {
-                            grouped[chStr] = meta
-                        }
-                    }
-                    grouped.values.sortedBy { it.number ?: Double.MAX_VALUE }
+                safeFetch(timeoutMs = 18_000L) {
+                    // Paginate through all English chapters first; if none exist, fall back to any language.
+                    val english = fetchMangaDexFeed(mdId, seriesDesc, englishOnly = true)
+                    if (english.isNotEmpty()) english else fetchMangaDexFeed(mdId, seriesDesc, englishOnly = false)
                 }
             }
 
@@ -271,8 +275,72 @@ object MangaMetadataService {
         }
     }
 
+    private suspend fun fetchMangaDexFeed(
+        mdId: String,
+        seriesDesc: String?,
+        englishOnly: Boolean,
+    ): List<MangaChapterMeta> {
+        val grouped = linkedMapOf<String, MangaChapterMeta>()
+        val langParam = if (englishOnly) "&translatedLanguage[]=en" else ""
+        val limit = 500
+        var offset = 0
+        val maxEntries = 5_000
+
+        while (offset < maxEntries) {
+            val url = "https://api.mangadex.org/manga/$mdId/feed" +
+                "?order[chapter]=asc&limit=$limit&offset=$offset$langParam" +
+                "&contentRating[]=safe&contentRating[]=suggestive&includes[]=scanlation_group"
+            val root = json.parseToJsonElement(httpGetText(url)) as? JsonObject ?: break
+            val data = (root["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+            if (data.isEmpty()) break
+
+            data.forEach { item ->
+                val cAttrs = item["attributes"] as? JsonObject ?: return@forEach
+                val id = item.text("id") ?: return@forEach
+                val chStr = cAttrs.text("chapter")?.takeIf { it.isNotBlank() } ?: return@forEach
+                val chNum = chStr.toDoubleOrNull()
+                val volStr = cAttrs.text("volume")?.takeIf { it.isNotBlank() }
+                val rawTitle = cAttrs.text("title")?.trim().orEmpty()
+                val dateStr = cAttrs.text("publishAt")?.take(10)?.takeIf { it.isNotBlank() }
+                val pages = cAttrs.text("pages")?.toIntOrNull()
+                val groupName = (item["relationships"] as? JsonArray)
+                    ?.filterIsInstance<JsonObject>()
+                    ?.firstOrNull { it.text("type") == "scanlation_group" }
+                    ?.let { (it["attributes"] as? JsonObject)?.text("name") }
+                val volKey = volStr ?: "all"
+                val displayTitle = rawTitle.ifBlank { "Chapter $chStr" }
+                val descParts = buildList {
+                    if (!groupName.isNullOrBlank()) add(groupName)
+                    if (pages != null && pages > 0) add("$pages pages")
+                    if (rawTitle.isBlank() && !seriesDesc.isNullOrBlank()) add(seriesDesc)
+                }
+                val meta = MangaChapterMeta(
+                    id = id,
+                    number = chNum,
+                    numberLabel = chStr,
+                    volumeKey = volKey,
+                    volumeLabel = volStr?.let { "V$it" },
+                    title = displayTitle,
+                    releaseDate = dateStr,
+                    description = descParts.joinToString("  •  ").takeIf { it.isNotBlank() },
+                    thumbnailUrl = null,
+                )
+                val existing = grouped[chStr]
+                if (existing == null || (existing.title.startsWith("Chapter ") && rawTitle.isNotBlank())) {
+                    grouped[chStr] = meta
+                }
+            }
+
+            val total = root.double("total")?.toInt() ?: break
+            offset += data.size
+            if (offset >= total) break
+        }
+
+        return grouped.values.sortedBy { it.number ?: Double.MAX_VALUE }
+    }
+
     private fun buildFallbackVolumes(manga: MangaDetails, fallbackCover: String?): List<MangaVolume> {
-        val count = (manga.volumes ?: 0).coerceIn(0, 40)
+        val count = (manga.volumes ?: 0).coerceIn(0, 200)
         if (count <= 1) {
             return listOf(MangaVolume(key = "all", label = "Chapters", volumeNumber = 1.0, coverUrl = fallbackCover))
         }
@@ -291,7 +359,8 @@ object MangaMetadataService {
         volumes: List<MangaVolume>,
         fallbackCover: String?,
     ): List<MangaChapterMeta> {
-        val total = (manga.chapters ?: if (volumes.size > 1) volumes.size * 6 else 12).coerceIn(1, 200)
+        val estimated = if (volumes.size > 1) volumes.size * 10 else 12
+        val total = (manga.chapters ?: estimated).coerceIn(1, 2_500)
         val perVol = if (volumes.size > 1) (total + volumes.size - 1) / volumes.size else total
         val shortDesc = manga.description?.let(::cleanMarkdown)?.take(180)
         return (1..total).map { num ->
@@ -311,8 +380,8 @@ object MangaMetadataService {
         }
     }
 
-    private suspend fun <T> safeFetch(block: suspend () -> T?): T? = try {
-        withTimeoutOrNull(5_000L) { block() }
+    private suspend fun <T> safeFetch(timeoutMs: Long = 6_000L, block: suspend () -> T?): T? = try {
+        withTimeoutOrNull(timeoutMs) { block() }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

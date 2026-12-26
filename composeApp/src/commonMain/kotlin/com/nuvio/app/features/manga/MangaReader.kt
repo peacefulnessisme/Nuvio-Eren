@@ -162,9 +162,11 @@ private fun ChapterReader(
     }
 
     val background = listOf(Color.Black, Color.DarkGray, Color.White)[settings.background.coerceIn(0, 2)]
-    Box(Modifier.fillMaxSize().background(background)) {
-        val message = error
-        if (message != null) {
+    MangaGlassBackdropContainer(
+        modifier = Modifier.background(background),
+        background = {
+            val message = error
+            if (message != null) {
             FrostedFilterPill(
                 label = "$message • Retry",
                 selected = true,
@@ -312,6 +314,8 @@ private fun ChapterReader(
                     .background(Color.Black.copy(alpha = (settings.brightnessDim / 100f).coerceIn(0f, 0.7f))),
             )
         }
+        },
+        overlay = {
 
         // Floating top frosted glass controls (separated circles + pill — NO solid glued black bar)
         AnimatedVisibility(
@@ -458,7 +462,7 @@ private fun ChapterReader(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = bottomInset + 12.dp)
-                    .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFill)
+                    .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFill, blurRadius = 12.dp)
                     .padding(horizontal = 14.dp, vertical = 5.dp),
             ) {
                 Text(
@@ -469,7 +473,8 @@ private fun ChapterReader(
                 )
             }
         }
-    }
+        },
+    )
 
     if (options) {
         Dialog(
@@ -478,11 +483,16 @@ private fun ChapterReader(
         ) {
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = Color(0xEC121216),
+                color = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
                     .fillMaxHeight(0.84f)
-                    .frostedGlass(RoundedCornerShape(28.dp), fill = Color(0xEC121216), strongBorder = true),
+                    .frostedGlass(
+                        RoundedCornerShape(28.dp),
+                        fill = MangaGlass.GlassFillStrong,
+                        strongBorder = true,
+                        blurRadius = 22.dp,
+                    ),
             ) {
                 Column {
                     Row(
