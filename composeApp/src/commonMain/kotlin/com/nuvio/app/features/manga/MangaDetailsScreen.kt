@@ -434,20 +434,24 @@ private fun MangaDetailsContent(
                         )
                     }
 
-                    // Circular action buttons row matching Screenshot 4
+                    // Circular frosted-glass action buttons matching Screenshot 3
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CircleDetailAction(
+                        FrostedCircleButton(
                             icon = Icons.Rounded.Extension,
-                            label = "Extensions",
+                            contentDescription = "Extensions",
+                            size = 48.dp,
+                            iconSize = 21.dp,
                             onClick = onExtensionsClick,
                         )
-                        CircleDetailAction(
+                        FrostedCircleButton(
                             icon = Icons.Rounded.Refresh,
-                            label = "Refresh",
+                            contentDescription = "Refresh",
+                            size = 48.dp,
+                            iconSize = 21.dp,
                             onClick = onRefresh,
                         )
                     }
@@ -475,12 +479,35 @@ private fun MangaDetailsContent(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    AsyncImage(
-                                        model = person.image?.large,
-                                        contentDescription = person.name.full,
-                                        modifier = Modifier.size(72.dp).clip(CircleShape),
-                                        contentScale = ContentScale.Crop,
-                                    )
+                                    val imageUrl = person.image?.large
+                                    val initials = person.name.full.orEmpty()
+                                        .split(" ")
+                                        .filter { it.isNotBlank() }
+                                        .take(2)
+                                        .joinToString("") { it.first().uppercase() }
+                                        .ifBlank { "?" }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(72.dp)
+                                            .frostedGlass(CircleShape, fill = MangaGlass.GlassFill, strongBorder = true),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (!imageUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = imageUrl,
+                                                contentDescription = person.name.full,
+                                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = initials,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color.White.copy(alpha = 0.85f),
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = person.name.full.orEmpty(),
                                         style = MaterialTheme.typography.bodySmall,
@@ -686,6 +713,47 @@ private fun MangaDetailsContent(
                 }
             }
 
+            // Manga Details key-value section matching Screenshot 2 "Movie Details"
+            val factRows = buildList {
+                manga.status?.takeIf { it.isNotBlank() }?.let { add("Status" to it.toLabel()) }
+                manga.startDate?.year?.let { add("Release Year" to it.toString()) }
+                manga.format?.takeIf { it.isNotBlank() }?.let { add("Format" to it.toLabel()) }
+                val chTotal = manga.chapters ?: allChapters.size.takeIf { it > 0 }
+                chTotal?.let { add("Chapters" to it.toString()) }
+                val volTotal = manga.volumes ?: volumes.size.takeIf { it > 1 }
+                volTotal?.let { add("Volumes" to it.toString()) }
+                manga.averageScore?.takeIf { it > 0 }?.let { add("AniList Score" to "$it%") }
+            }
+            if (factRows.isNotEmpty()) {
+                item(key = "manga-details-table") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = side, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Manga Details",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textColor,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        factRows.forEachIndexed { idx, (label, value) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium, color = secondaryColor)
+                                Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = textColor)
+                            }
+                            if (idx < factRows.lastIndex) {
+                                androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            }
+                        }
+                    }
+                }
+            }
+
             // Related & Recommended rails using NuvioPosterCard (inherits Depth Effect)
             listOf("Related" to related, "Recommended" to recommended).forEach { (title, list) ->
                 if (list.isNotEmpty()) {
@@ -743,7 +811,7 @@ private fun MangaDetailsContent(
             }
         }
 
-        NuvioBackButton(
+        FrostedBackButton(
             onClick = onBack,
             modifier = Modifier
                 .padding(top = topPadding)
@@ -887,13 +955,11 @@ internal fun MangaChapterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+            .frostedGlass(shape = shape, fill = MangaGlass.GlassFill)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

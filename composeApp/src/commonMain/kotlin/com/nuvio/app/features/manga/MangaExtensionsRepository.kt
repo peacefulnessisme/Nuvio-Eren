@@ -76,7 +76,7 @@ object MangaExtensionsRepository {
 
         for (candidate in candidates) {
             try {
-                val text = httpGetText(candidate).trim()
+                val text = httpGetText(candidate).trimStart('\uFEFF').trim()
                 if (text.isBlank()) continue
                 val parsed = withContext(Dispatchers.Default) { parseRaw(text, candidate) }
                 if (parsed.isNotEmpty()) {

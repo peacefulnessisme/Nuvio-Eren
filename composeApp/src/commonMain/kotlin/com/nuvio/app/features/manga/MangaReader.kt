@@ -1,5 +1,10 @@
 package com.nuvio.app.features.manga
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -9,21 +14,36 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +66,8 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -81,12 +103,18 @@ private fun ChapterReader(
 ) {
     val settings = MangaReaderPreferences.settings
     val scope = rememberCoroutineScope()
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     var count by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
     var current by remember { mutableStateOf(0) }
     var menu by remember { mutableStateOf(true) }
     var options by remember { mutableStateOf(false) }
+
+    // Page jumper callback updated by active reader layout (pager or vertical list)
+    var jumpToPage by remember { mutableStateOf<(Int) -> Unit>({}) }
 
     val colorFilter = remember(settings.colorFilter) {
         when (settings.colorFilter) {
@@ -137,12 +165,20 @@ private fun ChapterReader(
     Box(Modifier.fillMaxSize().background(background)) {
         val message = error
         if (message != null) {
-            TextButton(onClick = { retry++ }, modifier = Modifier.align(Alignment.Center)) { Text("$message. Retry") }
+            FrostedFilterPill(
+                label = "$message • Retry",
+                selected = true,
+                onClick = { retry++ },
+                modifier = Modifier.align(Alignment.Center),
+            )
         } else if (count == 0) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center))
+            CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
         } else if (settings.mode == 2) {
             val list = rememberLazyListState(current)
             LaunchedEffect(list) {
+                jumpToPage = { target ->
+                    scope.launch { list.scrollToItem(target.coerceIn(0, (count - 1).coerceAtLeast(0))) }
+                }
                 snapshotFlow { list.firstVisibleItemIndex }
                     .collect { current = it.coerceAtMost(count - 1) }
             }
@@ -160,8 +196,15 @@ private fun ChapterReader(
                             }
                         }
                         item(key = "next-ch") {
-                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                TextButton(onClick = { onNext?.invoke() }, enabled = onNext != null) { Text("Next chapter") }
+                            Box(
+                                Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                FrostedFilterPill(
+                                    label = if (onNext != null) "Next Chapter →" else "End of Chapters",
+                                    selected = onNext != null,
+                                    onClick = { onNext?.invoke() },
+                                )
                             }
                         }
                     }
@@ -171,6 +214,11 @@ private fun ChapterReader(
             val pager = rememberPagerState(current) { count }
             var zoomed by remember { mutableStateOf(false) }
             val isRtl = settings.mode == 0
+            LaunchedEffect(pager) {
+                jumpToPage = { target ->
+                    scope.launch { pager.animateScrollToPage(target.coerceIn(0, (count - 1).coerceAtLeast(0))) }
+                }
+            }
             LaunchedEffect(pager.currentPage) {
                 current = pager.currentPage
                 zoomed = false
@@ -265,50 +313,198 @@ private fun ChapterReader(
             )
         }
 
-        val info = if (count > 0) "${chapter.name}  •  ${current + 1} / $count" else chapter.name
-        if (menu) {
-            Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth(), color = Color.Black.copy(alpha = 0.8f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onClose) { Text("Back") }
-                    Text(info, Modifier.weight(1f), color = Color.White, maxLines = 2)
-                    TextButton(onClick = { options = true }) { Text("Settings") }
+        // Floating top frosted glass controls (separated circles + pill — NO solid glued black bar)
+        AnimatedVisibility(
+            visible = menu,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = topInset + 10.dp, start = 14.dp, end = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FrostedBackButton(onClick = onClose, size = 44.dp)
+
+                // Floating chapter title pill in center
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFillStrong, strongBorder = true)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = chapter.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
+
+                // Quick reading-mode cycle circle button
+                FrostedCircleButton(
+                    icon = if (settings.mode == 2) Icons.Rounded.SwapVert else Icons.Rounded.SwapHoriz,
+                    contentDescription = "Switch reading mode",
+                    size = 44.dp,
+                    iconSize = 20.dp,
+                    onClick = {
+                        val nextMode = (settings.mode + 1) % 3
+                        MangaReaderPreferences.settings = settings.copy(mode = nextMode)
+                    },
+                )
+
+                // Reader settings circle button
+                FrostedCircleButton(
+                    icon = Icons.Rounded.Tune,
+                    contentDescription = "Reader settings",
+                    size = 44.dp,
+                    iconSize = 20.dp,
+                    onClick = { options = true },
+                )
             }
-            Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), color = Color.Black.copy(alpha = 0.8f)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { onPrevious?.invoke() }, enabled = onPrevious != null) { Text("Previous chapter") }
-                    TextButton(onClick = { onNext?.invoke() }, enabled = onNext != null) { Text("Next chapter") }
+        }
+
+        // Floating bottom frosted glass controls (separate circles + page scrubber pill)
+        AnimatedVisibility(
+            visible = menu,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = bottomInset + 14.dp, start = 14.dp, end = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FrostedCircleButton(
+                    icon = Icons.Rounded.SkipPrevious,
+                    contentDescription = "Previous chapter",
+                    size = 48.dp,
+                    iconSize = 24.dp,
+                    enabled = onPrevious != null,
+                    onClick = { onPrevious?.invoke() },
+                )
+
+                // Center floating page scrubber pill
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFillStrong, strongBorder = true)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (count > 1) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "${current + 1}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                            Slider(
+                                value = current.toFloat(),
+                                onValueChange = { jumpToPage(it.toInt()) },
+                                valueRange = 0f..(count - 1).toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "$count",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.72f),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (count == 1) "1 / 1" else chapter.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                        )
+                    }
                 }
+
+                FrostedCircleButton(
+                    icon = Icons.Rounded.SkipNext,
+                    contentDescription = "Next chapter",
+                    size = 48.dp,
+                    iconSize = 24.dp,
+                    enabled = onNext != null,
+                    onClick = { onNext?.invoke() },
+                )
             }
-        } else if (settings.showInfo) {
-            Text(
-                info,
-                Modifier.align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.6f)).padding(8.dp, 2.dp),
-                color = Color.White,
-                style = MaterialTheme.typography.labelSmall,
-            )
+        }
+
+        // Compact floating frosted page pill when controls are hidden
+        if (!menu && settings.showInfo && count > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = bottomInset + 12.dp)
+                    .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFill)
+                    .padding(horizontal = 14.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = "${current + 1} / $count",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
         }
     }
+
     if (options) {
         Dialog(
             onDismissRequest = { options = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.82f),
+                shape = RoundedCornerShape(28.dp),
+                color = Color(0xEC121216),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .fillMaxHeight(0.84f)
+                    .frostedGlass(RoundedCornerShape(28.dp), fill = Color(0xEC121216), strongBorder = true),
             ) {
                 Column {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 16.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Reader Settings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                        TextButton(onClick = { options = false }) { Text("Done") }
+                        Text(
+                            text = "Reader Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                        FrostedCircleButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                            onClick = { options = false },
+                        )
                     }
-                    HorizontalDivider()
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         MangaReaderSettingsControls(isTablet = false)
                     }
@@ -351,8 +547,8 @@ private fun PageImage(
             colorFilter = colorFilter,
         )
         failed -> Box(modifier, contentAlignment = Alignment.Center) {
-            TextButton(onClick = { retry++ }) { Text("Retry page ${page + 1}") }
+            FrostedFilterPill(label = "Retry page ${page + 1}", selected = false, onClick = { retry++ })
         }
-        else -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        else -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
     }
 }

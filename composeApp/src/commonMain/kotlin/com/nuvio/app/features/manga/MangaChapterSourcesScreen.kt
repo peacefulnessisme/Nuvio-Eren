@@ -1,19 +1,16 @@
 package com.nuvio.app.features.manga
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -28,8 +25,6 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -56,7 +50,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.PlatformBackHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -113,7 +106,7 @@ fun MangaChapterSourcesScreen(
             MangaSources.extensions(includeNsfw = includeNsfw).filter { it.trusted && it.error == null }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             emptyList()
         }
         val flatSources = extensions.flatMap { ext -> ext.sources.map { ext.name to it } }
@@ -189,115 +182,75 @@ fun MangaChapterSourcesScreen(
     }
 
     val topPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val backdropUrl = chapter.thumbnailUrl ?: manga.bannerImage ?: manga.coverImage.extraLarge ?: manga.coverImage.large
+    val backdropUrl = manga.bannerImage ?: manga.coverImage.extraLarge ?: manga.coverImage.large
     val codeLabel = listOfNotNull(chapter.volumeLabel, "CH ${chapter.numberLabel}").joinToString(" ")
-    val bgColor = Color(0xFF141517)
 
-    Box(Modifier.fillMaxSize().background(bgColor)) {
-        // Blurred / faded chapter cover header matching Nuvio StreamScreen
-        Box(Modifier.fillMaxWidth().height(250.dp)) {
-            if (backdropUrl != null) {
-                AsyncImage(
-                    model = backdropUrl,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    alpha = 0.45f,
-                )
-            }
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.25f),
-                            bgColor.copy(alpha = 0.72f),
-                            bgColor,
-                        ),
-                    ),
-                ),
-            )
-        }
-
+    // Full-screen blurred frosted backdrop matching Screenshot 6
+    AmbientBackdrop(imageUrl = backdropUrl, blurRadius = 42.dp, topAlpha = 0.58f) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = topPadding + 10.dp,
-                bottom = 32.dp,
+                bottom = 36.dp,
                 start = 16.dp,
                 end = 16.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "top-back") {
-                NuvioBackButton(onClick = onClose)
-            }
-
-            item(key = "title-block") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    Text(
-                        text = codeLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = chapter.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = manga.title.userPreferred,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!chapter.description.isNullOrBlank()) {
+            // Centered title with circular frosted Back button matching Screenshot 6
+            item(key = "top-bar") {
+                Box(Modifier.fillMaxWidth()) {
+                    FrostedBackButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart))
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 52.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Text(
-                            text = chapter.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.6f),
-                            maxLines = 2,
+                            text = manga.title.userPreferred,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp),
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "$codeLabel • ${chapter.title}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.68f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
             }
 
+            // Refresh circle + All white pill + source frosted pills
             item(key = "source-chips") {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 6.dp),
                 ) {
                     item(key = "refresh") {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.14f),
-                            modifier = Modifier.size(38.dp).clickable { reload++ },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.Refresh,
-                                    contentDescription = "Refresh",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
+                        FrostedCircleButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                            onClick = { reload++ },
+                        )
                     }
                     item(key = "all") {
-                        SourceFilterChip(
+                        FrostedFilterPill(
                             label = "All",
                             selected = selectedSourceId == null,
                             onClick = { selectedSourceId = null },
                         )
                     }
                     items(allSources, key = { "chip-${it.id}" }) { src ->
-                        SourceFilterChip(
+                        FrostedFilterPill(
                             label = src.name,
                             selected = selectedSourceId == src.id,
                             onClick = { selectedSourceId = if (selectedSourceId == src.id) null else src.id },
@@ -306,30 +259,34 @@ fun MangaChapterSourcesScreen(
                 }
             }
 
+            // Full-width crisp white "Read best match" card matching Screenshot 6 "Play best for this device"
             val best = filtered.firstOrNull() ?: matches.firstOrNull()
             if (best != null) {
                 item(key = "best-match") {
-                    Button(
-                        onClick = { activeReader = best },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color.Black,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White,
+                        modifier = Modifier.fillMaxWidth().clickable { activeReader = best },
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(22.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.08f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = "Read best match",
@@ -338,9 +295,9 @@ fun MangaChapterSourcesScreen(
                                     color = Color.Black,
                                 )
                                 Text(
-                                    text = "${best.source.name} • ${best.source.language.uppercase()} • ${best.chapter.name}",
+                                    text = "${best.source.name} • ${best.chapter.name}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.Black.copy(alpha = 0.7f),
+                                    color = Color.Black.copy(alpha = 0.68f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -351,16 +308,16 @@ fun MangaChapterSourcesScreen(
             }
 
             item(key = "count-label") {
-                val status = if (loading) "Searching trusted Mihon extensions..." else "${filtered.size} OF ${matches.size} SOURCES"
+                val status = if (loading) "SEARCHING TRUSTED EXTENSIONS..." else "${filtered.size} OF ${matches.size} SOURCES"
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
                         text = status,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = Color.White.copy(alpha = 0.62f),
                         letterSpacing = 0.8.sp,
                     )
                     if (failedCount > 0 && !loading) {
@@ -373,12 +330,13 @@ fun MangaChapterSourcesScreen(
                 }
             }
 
+            // Frosted "Filter sources" field matching Screenshot 6 "Filter streams"
             item(key = "filter-input") {
                 OutlinedTextField(
                     value = filterQuery,
                     onValueChange = { filterQuery = it },
                     singleLine = true,
-                    placeholder = { Text("Filter sources", color = Color.White.copy(alpha = 0.45f)) },
+                    placeholder = { Text("Filter sources", color = Color.White.copy(alpha = 0.48f)) },
                     leadingIcon = {
                         Icon(
                             Icons.Rounded.Search,
@@ -386,14 +344,15 @@ fun MangaChapterSourcesScreen(
                             tint = Color.White.copy(alpha = 0.55f),
                         )
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.White.copy(alpha = 0.4f),
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                        focusedBorderColor = Color.White.copy(alpha = 0.52f),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedContainerColor = Color.White.copy(alpha = 0.06f),
-                        unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
+                        focusedContainerColor = MangaGlass.GlassFill,
+                        unfocusedContainerColor = MangaGlass.GlassFillSubtle,
+                        cursorColor = Color.White,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -407,13 +366,9 @@ fun MangaChapterSourcesScreen(
                 }
             } else if (noTrustedExtensions) {
                 item(key = "no-ext") {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color.White.copy(alpha = 0.06f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    FrostedCard {
                         Column(
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -427,24 +382,22 @@ fun MangaChapterSourcesScreen(
                             Text(
                                 text = "Install and trust a Mihon extension in Content & Discovery → Mihon Extensions to read this manga.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.7f),
+                                color = Color.White.copy(alpha = 0.72f),
                                 textAlign = TextAlign.Center,
                             )
-                            TextButton(onClick = onExtensionsClick) {
-                                Text("Open Mihon Extensions", color = Color.White, fontWeight = FontWeight.SemiBold)
-                            }
+                            FrostedFilterPill(
+                                label = "Open Mihon Extensions",
+                                selected = true,
+                                onClick = onExtensionsClick,
+                            )
                         }
                     }
                 }
             } else if (filtered.isEmpty()) {
                 item(key = "empty") {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color.White.copy(alpha = 0.06f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    FrostedCard {
                         Column(
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -476,39 +429,15 @@ fun MangaChapterSourcesScreen(
 }
 
 @Composable
-private fun SourceFilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (selected) Color.White else Color.White.copy(alpha = 0.14f),
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) Color.Black else Color.White,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
 private fun ChapterSourceCard(
     match: ChapterSourceMatch,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+            .frostedGlass(shape = shape, fill = MangaGlass.GlassFill, strongBorder = match.exactMatch)
             .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -518,7 +447,10 @@ private fun ChapterSourceCard(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (match.exactMatch) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
@@ -528,55 +460,56 @@ private fun ChapterSourceCard(
                     )
                 }
                 Text(
-                    text = "${match.source.name} | ${match.source.language.uppercase()}",
+                    text = "${match.source.name} • ${match.source.language.uppercase()}",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                // White "Best match" pill matching Screenshot 6
+                if (match.exactMatch) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.White,
+                    ) {
+                        Text(
+                            text = "Best match",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
             Text(
-                text = "Title : ${match.manga.title}",
+                text = match.chapter.name,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.85f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "Chapter : ${match.chapter.name}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.85f),
+                color = Color.White.copy(alpha = 0.88f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "Extension : ${match.extensionName}  •  ${match.chapters.size} chapters",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.65f),
+                text = "${match.extensionName}  •  ${match.chapters.size} chapters",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.62f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 4.dp),
-            ) {
-                SourcePillBadge(match.source.language.uppercase())
-                SourcePillBadge(if (match.exactMatch) "Exact match" else "Fallback")
-            }
         }
 
-        // Right-side extension badge mirroring NoT logo placement in StreamScreen
+        // Right-side extension icon & label matching Screenshot 6
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.width(64.dp),
+            modifier = Modifier.width(62.dp),
         ) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.14f)),
+                    .frostedGlass(RoundedCornerShape(12.dp), fill = Color.White.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (!match.manga.thumbnail.isNullOrBlank()) {
@@ -597,31 +530,13 @@ private fun ChapterSourceCard(
             }
             Text(
                 text = match.source.name,
-                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
                 color = Color.White.copy(alpha = 0.78f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
             )
         }
-    }
-}
-
-@Composable
-private fun SourcePillBadge(text: String) {
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = Color.Black.copy(alpha = 0.4f),
-        modifier = Modifier.border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp)),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-            maxLines = 1,
-        )
     }
 }
 
@@ -652,7 +567,6 @@ internal fun pickChapterIndex(chapters: List<SourceChapter>, targetNumber: Doubl
             }
         }
     }
-    // Many Mihon sources return chapters newest-first; pick the smallest chapter number when looking for Ch. 1.
     val withNumbers = chapters.mapIndexedNotNull { idx, ch -> extractChapterNumber(ch.name)?.let { idx to it } }
     if (withNumbers.isNotEmpty() && (targetNumber == null || targetNumber <= 1.0)) {
         return withNumbers.minBy { it.second }.first to false

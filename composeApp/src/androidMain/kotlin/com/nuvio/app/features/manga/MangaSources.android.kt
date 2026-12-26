@@ -188,9 +188,10 @@ actual object MangaSources {
     }
 
     actual suspend fun extensions(includeNsfw: Boolean): List<MangaExtensionInfo> = withContext(Dispatchers.IO) {
+        val application = app ?: return@withContext emptyList()
         synchronized(loaded) {
-            val currentPackages = packages()
-            val activeKeys = currentPackages.mapTo(mutableSetOf()) { key(it) }
+            val currentPackages = runCatching { packages() }.getOrElse { return@withContext emptyList() }
+            val activeKeys = currentPackages.mapTo(mutableSetOf()) { runCatching { key(it) }.getOrDefault(it.packageName) }
             val removedKeys = loaded.keys.filter { it !in activeKeys }
             removedKeys.forEach { removed ->
                 loaded.remove(removed)?.sources?.forEach { sources.remove(it.id) }
@@ -198,15 +199,19 @@ actual object MangaSources {
             currentPackages.mapNotNull { info ->
                 val appInfo = info.applicationInfo ?: return@mapNotNull null
                 val meta = appInfo.metaData ?: return@mapNotNull null
-                val isNsfw = meta.getInt("tachiyomix.contentWarning") == 2 || meta.getInt("tachiyomi.extension.nsfw") == 1
+                val isNsfw = runCatching {
+                    meta.getInt("tachiyomix.contentWarning") == 2 || meta.getInt("tachiyomi.extension.nsfw") == 1
+                }.getOrDefault(false)
                 if (isNsfw && !includeNsfw) {
                     return@mapNotNull null
                 }
-                val name = meta.getString("tachiyomix.name")
-                    ?: appInfo.loadLabel(app!!.packageManager).toString().removePrefix("Tachiyomi: ")
+                val name = runCatching {
+                    meta.getString("tachiyomix.name")
+                        ?: appInfo.loadLabel(application.packageManager).toString().removePrefix("Tachiyomi: ")
+                }.getOrElse { info.packageName.substringAfterLast('.') }
                 val version = info.versionName.orEmpty()
-                val baseLanguages = inferredLanguages(info.packageName, meta)
-                val key = key(info)
+                val baseLanguages = runCatching { inferredLanguages(info.packageName, meta) }.getOrDefault(emptyList())
+                val key = runCatching { key(info) }.getOrDefault(info.packageName)
                 if (trustStore?.getBoolean(key, false) != true) {
                     return@mapNotNull MangaExtensionInfo(
                         packageName = info.packageName,

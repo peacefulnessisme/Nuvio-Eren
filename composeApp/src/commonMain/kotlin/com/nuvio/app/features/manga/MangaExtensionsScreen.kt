@@ -16,9 +16,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -189,32 +191,59 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
     NuvioScreen {
         item(key = "header", contentType = "header") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NuvioBackButton(onClick = onBack)
-                Text("Mihon Extensions", style = MaterialTheme.typography.titleLarge, color = textColor)
+                FrostedBackButton(onClick = onBack, size = 42.dp)
+                Text(
+                    "Mihon Extensions",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
             }
         }
 
         item(key = "add", contentType = "input") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    placeholder = { Text("Repository URL (e.g. Keiyoushi index.min.json)") },
+                    shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text("Repository URL (e.g. Keiyoushi)", color = Color.White.copy(alpha = 0.45f)) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.White.copy(alpha = 0.72f),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedContainerColor = MangaGlass.GlassFill,
+                        unfocusedContainerColor = MangaGlass.GlassFillSubtle,
+                        cursorColor = Color.White,
+                    ),
                 )
-                TextButton(
-                    enabled = input.trim().startsWith("https://") || input.trim().startsWith("http://"),
+                val canAdd = input.trim().startsWith("https://") || input.trim().startsWith("http://")
+                FrostedFilterPill(
+                    label = "Add",
+                    selected = canAdd,
                     onClick = {
-                        updateRepos(repos + input.trim())
-                        input = ""
+                        if (canAdd) {
+                            updateRepos(repos + input.trim())
+                            input = ""
+                        }
                     },
-                ) { Text("Add") }
+                )
             }
         }
 
         items(repos, key = { "repo-$it" }, contentType = { "repo" }) { repo ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .frostedGlass(RoundedCornerShape(14.dp), fill = MangaGlass.GlassFillSubtle)
+                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     repo,
                     Modifier.weight(1f),
@@ -223,7 +252,9 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TextButton(onClick = { updateRepos(repos - repo) }) { Text("Remove") }
+                TextButton(onClick = { updateRepos(repos - repo) }) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
 
@@ -233,32 +264,42 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Search ${availableByNsfw.size + installedByNsfw.size} extensions") },
+                shape = RoundedCornerShape(16.dp),
+                placeholder = { Text("Search ${availableByNsfw.size + installedByNsfw.size} extensions", color = Color.White.copy(alpha = 0.45f)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color.White.copy(alpha = 0.72f),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedContainerColor = MangaGlass.GlassFill,
+                    unfocusedContainerColor = MangaGlass.GlassFillSubtle,
+                    cursorColor = Color.White,
+                ),
             )
         }
 
         item(key = "filters", contentType = "filters") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "hide-nsfw") {
-                    FilterChip(
+                    FrostedFilterPill(
+                        label = if (hideNsfw) "Hide NSFW" else "Show NSFW",
                         selected = hideNsfw,
                         onClick = ::toggleHideNsfw,
-                        label = { Text(if (hideNsfw) "Hide NSFW" else "Show NSFW") },
                     )
                 }
                 if (languages.isNotEmpty()) {
                     item(key = "lang-all") {
-                        FilterChip(
+                        FrostedFilterPill(
+                            label = "All",
                             selected = language == null,
                             onClick = { language = null },
-                            label = { Text("All") },
                         )
                     }
                     items(languages, key = { "lang-$it" }) { code ->
-                        FilterChip(
+                        FrostedFilterPill(
+                            label = code,
                             selected = language == code,
                             onClick = { language = if (language == code) null else code },
-                            label = { Text(code) },
                         )
                     }
                 }
