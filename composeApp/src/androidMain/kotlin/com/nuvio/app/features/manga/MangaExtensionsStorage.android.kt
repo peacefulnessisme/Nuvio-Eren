@@ -27,4 +27,10 @@ actual object MangaExtensionsStorage {
     actual fun saveHideNsfw(hide: Boolean) {
         preferences?.edit()?.putBoolean("hide_nsfw", hide)?.apply()
     }
+
+    actual fun loadProgress(): String? = preferences?.getString("progress", null)
+
+    actual fun saveProgress(progress: String) {
+        preferences?.edit()?.putString("progress", progress)?.apply()
+    }
 }

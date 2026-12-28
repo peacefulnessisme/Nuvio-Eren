@@ -130,6 +130,8 @@ private fun continueWatchingProgressPercent(progressFraction: Float): Int =
 @Composable
 private fun localizedContinueWatchingMetaLine(item: ContinueWatchingItem): String =
     when {
+        item.parentMetaType.equals(com.nuvio.app.features.manga.MangaContinueWatchingType, ignoreCase = true) ->
+            item.subtitle.ifBlank { item.episodeNumber?.let { "CH $it" } ?: "CH 1" }
         item.seasonNumber != null && item.episodeNumber != null ->
             stringResource(Res.string.compose_player_episode_code_full, item.seasonNumber, item.episodeNumber)
         item.isCloudLibraryItem() ->
@@ -867,6 +869,9 @@ private fun continueWatchingCardBadgeText(
     airDateText: String?,
 ): String {
     if (item.progressFraction > 0f) {
+        if (item.parentMetaType.equals(com.nuvio.app.features.manga.MangaContinueWatchingType, ignoreCase = true)) {
+            return "${continueWatchingProgressPercent(item.progressFraction)}% read"
+        }
         if (item.durationMs <= 0L) {
             return stringResource(
                 Res.string.home_continue_watching_watched,
@@ -1019,10 +1024,14 @@ private fun ContinueWatchingWideCard(
                         trackColor = Color.White.copy(alpha = 0.10f),
                     )
                     Text(
-                        text = stringResource(
-                            Res.string.home_continue_watching_watched,
-                            "${continueWatchingProgressPercent(item.progressFraction)}%",
-                        ),
+                        text = if (item.parentMetaType.equals(com.nuvio.app.features.manga.MangaContinueWatchingType, ignoreCase = true)) {
+                            "${continueWatchingProgressPercent(item.progressFraction)}% read"
+                        } else {
+                            stringResource(
+                                Res.string.home_continue_watching_watched,
+                                "${continueWatchingProgressPercent(item.progressFraction)}%",
+                            )
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = layout.progressLabelSize,
                             fontWeight = FontWeight.Medium,
@@ -1158,7 +1167,17 @@ private fun ContinueWatchingPosterCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (item.seasonNumber != null && item.episodeNumber != null) {
+            if (item.parentMetaType.equals(com.nuvio.app.features.manga.MangaContinueWatchingType, ignoreCase = true)) {
+                Text(
+                    text = item.subtitle.ifBlank { item.episodeNumber?.let { "CH $it" } ?: "CH 1" },
+                    modifier = Modifier.padding(start = 6.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = layout.posterMetaSize,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (item.seasonNumber != null && item.episodeNumber != null) {
                 Text(
                     text = stringResource(
                         Res.string.streams_episode_badge,

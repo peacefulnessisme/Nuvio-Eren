@@ -77,7 +77,15 @@ import kotlinx.coroutines.launch
 
 /** [chapters] is newest first, so the next chapter is the previous index. */
 @Composable
-fun MangaReader(sourceId: Long, chapters: List<SourceChapter>, start: Int, onClose: () -> Unit) {
+fun MangaReader(
+    sourceId: Long,
+    chapters: List<SourceChapter>,
+    start: Int,
+    onClose: () -> Unit,
+    manga: MangaDetails? = null,
+    initialChapterMeta: MangaChapterMeta? = null,
+    initialPage: Int = 0,
+) {
     var index by remember { mutableStateOf(start.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))) }
     if (chapters.isEmpty()) return
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -85,6 +93,9 @@ fun MangaReader(sourceId: Long, chapters: List<SourceChapter>, start: Int, onClo
             ChapterReader(
                 sourceId = sourceId,
                 chapter = chapters[index],
+                startPage = if (index == start) initialPage else 0,
+                manga = manga,
+                chapterMeta = if (index == start) initialChapterMeta else null,
                 onClose = onClose,
                 onPrevious = if (index < chapters.lastIndex) ({ index++ }) else null,
                 onNext = if (index > 0) ({ index-- }) else null,
@@ -97,6 +108,9 @@ fun MangaReader(sourceId: Long, chapters: List<SourceChapter>, start: Int, onClo
 private fun ChapterReader(
     sourceId: Long,
     chapter: SourceChapter,
+    startPage: Int = 0,
+    manga: MangaDetails? = null,
+    chapterMeta: MangaChapterMeta? = null,
     onClose: () -> Unit,
     onPrevious: (() -> Unit)?,
     onNext: (() -> Unit)?,
@@ -109,7 +123,7 @@ private fun ChapterReader(
     var count by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
-    var current by remember { mutableStateOf(0) }
+    var current by remember { mutableStateOf(startPage.coerceAtLeast(0)) }
     var menu by remember { mutableStateOf(true) }
     var options by remember { mutableStateOf(false) }
 
@@ -143,6 +157,32 @@ private fun ChapterReader(
         } catch (e: Exception) {
             error = e.message ?: e.toString()
         }
+    }
+
+    // Persist reading progress so Continue Reading stays synced on Home.
+    LaunchedEffect(current, count, manga?.id, chapter.url) {
+        if (manga == null || count <= 0) return@LaunchedEffect
+        val chNumber = chapter.number ?: extractChapterNumber(chapter.name) ?: chapterMeta?.number
+        val chLabel = when {
+            chNumber != null -> {
+                val rounded = chNumber.toLong()
+                if (kotlin.math.abs(chNumber - rounded.toDouble()) < 0.0001) rounded.toString() else chNumber.toString()
+            }
+            chapterMeta != null -> chapterMeta.numberLabel
+            else -> "1"
+        }
+        MangaProgressRepository.recordPageProgress(
+            mangaId = manga.id,
+            title = manga.title.userPreferred,
+            coverUrl = manga.coverImage.extraLarge ?: manga.coverImage.large,
+            bannerUrl = manga.bannerImage,
+            chapterId = chapterMeta?.id ?: chapter.url,
+            chapterNumber = chNumber,
+            chapterNumberLabel = chLabel,
+            chapterTitle = chapter.name.ifBlank { chapterMeta?.title },
+            currentPage = current.coerceIn(0, (count - 1).coerceAtLeast(0)),
+            totalPages = count,
+        )
     }
 
     // Background page preloading for instant page turns

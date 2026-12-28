@@ -15,7 +15,15 @@ data class MangaSourceInfo(val id: Long, val name: String, val language: String)
 
 data class SourceManga(val url: String, val title: String, val thumbnail: String?)
 
-data class SourceChapter(val url: String, val name: String)
+data class SourceChapter(
+    val url: String,
+    val name: String,
+    val number: Double? = null,
+    val volume: String? = null,
+    val scanlator: String? = null,
+    val dateUpload: Long = 0L,
+    val thumbnailUrl: String? = null,
+)
 
 /** Installed Mihon-style extensions. Android only. */
 expect object MangaSources {

@@ -293,7 +293,19 @@ actual object MangaSources {
             .chapters()
             .map {
                 chapterCache["$sourceId|${it.url}"] = it
-                SourceChapter(it.url, it.name)
+                val parsedNum = it.number?.toDoubleOrNull()?.takeIf { n -> n >= 0.0 }
+                    ?: it.chapter_number.takeIf { n -> n >= 0f }?.toDouble()
+                val scanlatorLabel = it.scanlators.firstOrNull { s -> s.isNotBlank() }
+                    ?: it.scanlator?.takeIf { s -> s.isNotBlank() }
+                SourceChapter(
+                    url = it.url,
+                    name = it.name,
+                    number = parsedNum,
+                    volume = it.volume?.takeIf { v -> v.isNotBlank() && !v.equals("nan", ignoreCase = true) },
+                    scanlator = scanlatorLabel,
+                    dateUpload = it.date_upload,
+                    thumbnailUrl = it.thumbnail?.url?.takeIf { u -> u.isNotBlank() },
+                )
             }
     }
 

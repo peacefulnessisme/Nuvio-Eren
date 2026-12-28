@@ -74,6 +74,7 @@
 
 # Manga extensions load these by name at runtime.
 -keep class eu.kanade.tachiyomi.** { public protected *; }
+-keep class app.cash.quickjs.** { *; }
 -keep class okhttp3.** { public protected *; }
 -keep class okio.** { public protected *; }
 -keep class rx.** { public protected *; }

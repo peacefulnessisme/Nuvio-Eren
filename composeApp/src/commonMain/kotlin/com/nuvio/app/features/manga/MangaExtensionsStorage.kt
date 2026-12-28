@@ -7,4 +7,6 @@ internal expect object MangaExtensionsStorage {
     fun saveReader(settings: String)
     fun loadHideNsfw(): Boolean
     fun saveHideNsfw(hide: Boolean)
+    fun loadProgress(): String?
+    fun saveProgress(progress: String)
 }

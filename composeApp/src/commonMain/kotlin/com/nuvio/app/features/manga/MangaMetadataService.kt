@@ -22,23 +22,43 @@ import kotlinx.serialization.json.put
 object MangaMetadataService {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val cacheLock = Mutex()
-    private val cache = mutableMapOf<Int, MangaRichMetadata>()
+    private val cache = mutableMapOf<Int, CachedMangaMeta>()
 
-    suspend fun load(manga: MangaDetails): MangaRichMetadata {
-        cacheLock.withLock { cache[manga.id] }?.let { return it }
+    private data class CachedMangaMeta(
+        val meta: MangaRichMetadata,
+        val fromMihon: Boolean,
+        val isFallback: Boolean,
+    )
+
+    data class MihonMatchResult(
+        val sourceId: Long,
+        val sourceName: String,
+        val manga: SourceManga,
+        val chapters: List<SourceChapter>,
+    )
+
+    suspend fun load(manga: MangaDetails, forceRefresh: Boolean = false): MangaRichMetadata {
+        if (!forceRefresh) {
+            val cached = cacheLock.withLock { cache[manga.id] }
+            if (cached != null && cached.fromMihon && !cached.isFallback) {
+                return cached.meta
+            }
+        }
         val searchTitle = manga.title.english?.takeIf { it.isNotBlank() }
             ?: manga.title.userPreferred.takeIf { it.isNotBlank() }
             ?: manga.title.romaji.orEmpty()
         val fallbackCover = manga.coverImage.extraLarge ?: manga.coverImage.large
 
-        val result = supervisorScope {
+        val (result, fromMihon, isFallback) = supervisorScope {
             val malDeferred = async { fetchMalRating(manga.idMal, searchTitle) }
             val kitsuDeferred = async { fetchKitsuRating(searchTitle) }
             val muDeferred = async { fetchMangaUpdatesRating(searchTitle) }
             val logoDeferred = async { fetchLogoUrl(manga, searchTitle) }
             val mdDeferred = async { fetchMangaDex(manga, searchTitle, fallbackCover) }
+            val mihonDeferred = async { fetchBestMihonMatch(manga) }
 
             val md = mdDeferred.await()
+            val mihonMatch = mihonDeferred.await()
             val ratings = buildList {
                 manga.averageScore?.takeIf { it > 0 }?.let { score ->
                     add(
@@ -61,27 +81,208 @@ object MangaMetadataService {
                 buildFallbackVolumes(manga, fallbackCover)
             }
 
-            val chapters = if (md != null && md.chapters.isNotEmpty()) {
-                md.chapters.map { ch ->
+            val mdByNumber = md?.chapters.orEmpty()
+                .mapNotNull { ch -> ch.number?.let { num -> numKey(num) to ch } }
+                .toMap()
+
+            val shortSeriesDesc = manga.description?.let(::cleanMarkdown)?.take(180)
+            val chapters: List<MangaChapterMeta>
+            val hasMihon = mihonMatch != null && mihonMatch.chapters.isNotEmpty()
+            var fallbackUsed = false
+
+            if (hasMihon && mihonMatch != null) {
+                chapters = buildChaptersFromMihon(
+                    manga = manga,
+                    match = mihonMatch,
+                    mdByNumber = mdByNumber,
+                    volumes = volumes,
+                    fallbackCover = fallbackCover,
+                    shortSeriesDesc = shortSeriesDesc,
+                )
+            } else if (md != null && md.chapters.isNotEmpty()) {
+                val mdChapters = md.chapters.map { ch ->
                     val volCover = volumes.firstOrNull { it.key == ch.volumeKey }?.coverUrl ?: fallbackCover
                     ch.copy(thumbnailUrl = ch.thumbnailUrl ?: volCover)
                 }
+                val anilistTotal = manga.chapters ?: 0
+                chapters = if (anilistTotal > mdChapters.size) {
+                    // Merge missing chapter numbers when MangaDex only has partial scanlations.
+                    val existingKeys = mdChapters.mapNotNull { it.number?.let(::numKey) }.toSet()
+                    val fallbackAll = buildFallbackChapters(manga, volumes, fallbackCover)
+                        .filter { ch -> ch.number?.let(::numKey) !in existingKeys }
+                    (mdChapters + fallbackAll).sortedBy { it.number ?: Double.MAX_VALUE }
+                } else {
+                    mdChapters
+                }
             } else {
-                buildFallbackChapters(manga, volumes, fallbackCover)
+                fallbackUsed = true
+                chapters = buildFallbackChapters(manga, volumes, fallbackCover)
             }
 
-            MangaRichMetadata(
+            val meta = MangaRichMetadata(
                 ratings = ratings,
                 volumes = volumes,
                 chapters = chapters,
                 logoUrl = logoDeferred.await(),
             )
+            Triple(meta, hasMihon, fallbackUsed)
         }
 
-        if (result.ratings.isNotEmpty() || result.chapters.isNotEmpty()) {
-            cacheLock.withLock { cache[manga.id] = result }
+        if (!isFallback && (result.ratings.isNotEmpty() || result.chapters.isNotEmpty())) {
+            cacheLock.withLock {
+                cache[manga.id] = CachedMangaMeta(
+                    meta = result,
+                    fromMihon = fromMihon,
+                    isFallback = false,
+                )
+            }
         }
         return result
+    }
+
+    private suspend fun fetchBestMihonMatch(manga: MangaDetails): MihonMatchResult? =
+        safeFetch(timeoutMs = 20_000L) {
+            val includeNsfw = !MangaExtensionsRepository.hideNsfw()
+            val extensions = try {
+                MangaSources.extensions(includeNsfw = includeNsfw)
+                    .filter { it.trusted && it.error == null }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                return@safeFetch null
+            }
+            val flatSources = extensions.flatMap { it.sources }
+            if (flatSources.isEmpty()) return@safeFetch null
+
+            val queries = listOfNotNull(
+                manga.title.english?.takeIf { it.isNotBlank() },
+                manga.title.userPreferred.takeIf { it.isNotBlank() },
+                manga.title.romaji?.takeIf { it.isNotBlank() },
+                manga.title.native?.takeIf { it.isNotBlank() },
+            ).distinct()
+            if (queries.isEmpty()) return@safeFetch null
+
+            val matches = mutableListOf<MihonMatchResult>()
+            supervisorScope {
+                val jobs = flatSources.map { src ->
+                    async {
+                        safeFetch(timeoutMs = 15_000L) {
+                            val foundManga = findBestMangaInSource(src.id, queries) ?: return@safeFetch null
+                            val chapters = MangaSources.chapters(src.id, foundManga)
+                            if (chapters.isEmpty()) return@safeFetch null
+                            MihonMatchResult(
+                                sourceId = src.id,
+                                sourceName = src.name,
+                                manga = foundManga,
+                                chapters = chapters,
+                            )
+                        }
+                    }
+                }
+                jobs.forEach { job ->
+                    job.await()?.let { matches += it }
+                }
+            }
+            matches.maxByOrNull { it.chapters.size }
+        }
+
+    private fun buildChaptersFromMihon(
+        manga: MangaDetails,
+        match: MihonMatchResult,
+        mdByNumber: Map<String, MangaChapterMeta>,
+        volumes: List<MangaVolume>,
+        fallbackCover: String?,
+        shortSeriesDesc: String?,
+    ): List<MangaChapterMeta> {
+        val grouped = linkedMapOf<String, MangaChapterMeta>()
+        val fallbackYear = manga.startDate?.year?.toString()
+        val thumbFallback = match.manga.thumbnail?.takeIf { it.isNotBlank() } ?: fallbackCover
+
+        match.chapters.forEachIndexed { idx, srcCh ->
+            val parsedFromName = extractChapterNumber(srcCh.name)
+            val num = when {
+                srcCh.number != null && srcCh.number > 0.0 -> srcCh.number
+                parsedFromName != null -> parsedFromName
+                srcCh.number != null && srcCh.number >= 0.0 -> srcCh.number
+                else -> null
+            }
+            val key = num?.let(::numKey) ?: "idx-$idx"
+            val numLabel = num?.let(::formatChapterNumber) ?: (idx + 1).toString()
+            val mdMatch = num?.let { mdByNumber[numKey(it)] }
+            val volStr = srcCh.volume ?: mdMatch?.volumeKey?.takeIf { it != "all" }
+            val volKey = volStr ?: "all"
+            val volCover = volumes.firstOrNull { it.key == volKey }?.coverUrl ?: thumbFallback
+            val rawName = srcCh.name.trim()
+            val title = when {
+                mdMatch != null && !mdMatch.title.startsWith("Chapter ", ignoreCase = true) -> mdMatch.title
+                rawName.isNotBlank() -> rawName
+                else -> "Chapter $numLabel"
+            }
+            val dateStr = formatUploadDate(srcCh.dateUpload) ?: mdMatch?.releaseDate ?: fallbackYear
+            val descParts = buildList {
+                if (!srcCh.scanlator.isNullOrBlank()) add(srcCh.scanlator)
+                else add(match.sourceName)
+                val mdDesc = mdMatch?.description
+                if (!mdDesc.isNullOrBlank()) {
+                    add(mdDesc)
+                } else if (!shortSeriesDesc.isNullOrBlank()) {
+                    add(shortSeriesDesc)
+                }
+            }
+            val meta = MangaChapterMeta(
+                id = "mihon-${match.sourceId}-${srcCh.url.hashCode()}-$idx",
+                number = num,
+                numberLabel = numLabel,
+                volumeKey = volKey,
+                volumeLabel = volStr?.let { "V$it" },
+                title = title,
+                releaseDate = dateStr,
+                description = descParts.joinToString("  •  ").takeIf { it.isNotBlank() },
+                thumbnailUrl = srcCh.thumbnailUrl ?: mdMatch?.thumbnailUrl ?: volCover,
+                rating = mdMatch?.rating,
+            )
+            val existing = grouped[key]
+            if (existing == null) {
+                grouped[key] = meta
+            } else if (existing.thumbnailUrl == fallbackCover && meta.thumbnailUrl != fallbackCover) {
+                grouped[key] = meta
+            }
+        }
+
+        return grouped.values.sortedWith(
+            compareBy<MangaChapterMeta> { it.number ?: Double.MAX_VALUE }
+                .thenBy { it.title },
+        )
+    }
+
+    private fun numKey(number: Double): String {
+        val rounded = number.toLong()
+        return if (kotlin.math.abs(number - rounded.toDouble()) < 0.0001) {
+            rounded.toString()
+        } else {
+            number.toString()
+        }
+    }
+
+    private fun formatChapterNumber(number: Double): String = numKey(number)
+
+    private fun formatUploadDate(epochMs: Long): String? {
+        if (epochMs <= 0L) return null
+        val days = epochMs / 86_400_000L
+        // Howard Hinnant civil-from-days algorithm (multiplatform, zero JVM deps).
+        val z = days + 719468L
+        val era = (if (z >= 0L) z else z - 146096L) / 146097L
+        val doe = z - era * 146097L
+        val yoe = (doe - doe / 1460L + doe / 36524L - doe / 146096L) / 365L
+        val y = yoe + era * 400L
+        val doy = doe - (365L * yoe + yoe / 4L - yoe / 100L)
+        val mp = (5L * doy + 2L) / 153L
+        val d = doy - (153L * mp + 2L) / 5L + 1L
+        val m = mp + if (mp < 10L) 3L else -9L
+        val year = y + if (m <= 2L) 1L else 0L
+        val mm = m.toString().padStart(2, '0')
+        val dd = d.toString().padStart(2, '0')
+        return "$year-$mm-$dd"
     }
 
     /**
@@ -168,7 +369,7 @@ object MangaMetadataService {
         fallbackCover: String?,
     ): MangaDexResult? = safeFetch(timeoutMs = 20_000L) {
         if (title.isBlank()) return@safeFetch null
-        val searchUrl = "https://api.mangadex.org/manga?title=${encodeQuery(title)}&limit=5&includes[]=cover_art"
+        val searchUrl = "https://api.mangadex.org/manga?title=${encodeQuery(title)}&limit=10&includes[]=cover_art"
         val searchRoot = json.parseToJsonElement(httpGetText(searchUrl)) as? JsonObject ?: return@safeFetch null
         val candidates = (searchRoot["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
         if (candidates.isEmpty()) return@safeFetch null
@@ -180,11 +381,22 @@ object MangaMetadataService {
             manga.title.native,
         ).map { normalize(it) }.filter { it.isNotBlank() }.toSet()
 
-        val best = candidates.firstOrNull { cand ->
-            val attrs = cand["attributes"] as? JsonObject ?: return@firstOrNull false
+        val exactMatches = candidates.filter { cand ->
+            val attrs = cand["attributes"] as? JsonObject ?: return@filter false
             val titlesObj = attrs["title"] as? JsonObject
             val primaryTitles = titlesObj?.values?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-            primaryTitles.any { normalize(it) in expectedTitles }
+            val altTitles = (attrs["altTitles"] as? JsonArray)
+                ?.filterIsInstance<JsonObject>()
+                ?.flatMap { it.values.mapNotNull { v -> (v as? JsonPrimitive)?.contentOrNull } }
+                .orEmpty()
+            (primaryTitles + altTitles).any { normalize(it) in expectedTitles }
+        }
+        val pool = exactMatches.ifEmpty { candidates }
+        val best = pool.maxByOrNull { cand ->
+            val attrs = cand["attributes"] as? JsonObject
+            val yearMatch = if (manga.startDate?.year != null && attrs?.double("year")?.toInt() == manga.startDate.year) 10_000 else 0
+            val lastCh = attrs?.text("lastChapter")?.toDoubleOrNull()?.toInt() ?: 0
+            yearMatch + lastCh
         } ?: candidates.first()
 
         val mdId = best.text("id") ?: return@safeFetch null

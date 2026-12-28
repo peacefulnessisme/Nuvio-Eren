@@ -25,4 +25,10 @@ actual object MangaExtensionsStorage {
     actual fun saveHideNsfw(hide: Boolean) {
         NSUserDefaults.standardUserDefaults.setBool(hide, forKey = "nuvio_manga_hide_nsfw")
     }
+
+    actual fun loadProgress(): String? = NSUserDefaults.standardUserDefaults.stringForKey("nuvio_manga_progress")
+
+    actual fun saveProgress(progress: String) {
+        NSUserDefaults.standardUserDefaults.setObject(progress, forKey = "nuvio_manga_progress")
+    }
 }

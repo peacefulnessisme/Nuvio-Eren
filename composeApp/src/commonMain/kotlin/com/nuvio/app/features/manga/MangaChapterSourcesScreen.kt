@@ -21,8 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,7 +58,6 @@ private data class ChapterSourceMatch(
     val manga: SourceManga,
     val chapters: List<SourceChapter>,
     val chapterIndex: Int,
-    val exactMatch: Boolean,
 ) {
     val chapter: SourceChapter get() = chapters[chapterIndex]
 }
@@ -90,6 +86,8 @@ fun MangaChapterSourcesScreen(
             chapters = readerMatch.chapters,
             start = readerMatch.chapterIndex,
             onClose = { activeReader = null },
+            manga = manga,
+            initialChapterMeta = chapter,
         )
         return
     }
@@ -133,14 +131,13 @@ fun MangaChapterSourcesScreen(
                         if (searchResults != null) {
                             val sourceChapters = MangaSources.chapters(src.id, searchResults)
                             if (sourceChapters.isNotEmpty()) {
-                                val (idx, exact) = pickChapterIndex(sourceChapters, chapter.number)
+                                val (idx, _) = pickChapterIndex(sourceChapters, chapter.number)
                                 ChapterSourceMatch(
                                     extensionName = extName,
                                     source = src,
                                     manga = searchResults,
                                     chapters = sourceChapters,
                                     chapterIndex = idx,
-                                    exactMatch = exact,
                                 )
                             } else {
                                 null
@@ -161,7 +158,7 @@ fun MangaChapterSourcesScreen(
             }
         }
         matches = found.sortedWith(
-            compareByDescending<ChapterSourceMatch> { it.exactMatch }
+            compareByDescending<ChapterSourceMatch> { it.chapters.size }
                 .thenBy { it.source.name.lowercase() },
         )
         failedCount = failures
@@ -255,54 +252,6 @@ fun MangaChapterSourcesScreen(
                             selected = selectedSourceId == src.id,
                             onClick = { selectedSourceId = if (selectedSourceId == src.id) null else src.id },
                         )
-                    }
-                }
-            }
-
-            // Full-width crisp white "Read best match" card matching Screenshot 6 "Play best for this device"
-            val best = filtered.firstOrNull() ?: matches.firstOrNull()
-            if (best != null) {
-                item(key = "best-match") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
-                        modifier = Modifier.fillMaxWidth().clickable { activeReader = best },
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.08f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                    contentDescription = null,
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = "Read best match",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.Black,
-                                )
-                                Text(
-                                    text = "${best.source.name} • ${best.chapter.name}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.Black.copy(alpha = 0.68f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -437,7 +386,7 @@ private fun ChapterSourceCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .frostedGlass(shape = shape, fill = MangaGlass.GlassFill, strongBorder = match.exactMatch)
+            .frostedGlass(shape = shape, fill = MangaGlass.GlassFill)
             .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -447,43 +396,14 @@ private fun ChapterSourceCard(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (match.exactMatch) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Text(
-                    text = "${match.source.name} • ${match.source.language.uppercase()}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                // White "Best match" pill matching Screenshot 6
-                if (match.exactMatch) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color.White,
-                    ) {
-                        Text(
-                            text = "Best match",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.Black,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
+            Text(
+                text = "${match.source.name} • ${match.source.language.uppercase()}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 text = match.chapter.name,
                 style = MaterialTheme.typography.bodySmall,
@@ -540,7 +460,7 @@ private fun ChapterSourceCard(
     }
 }
 
-private suspend fun findBestMangaInSource(sourceId: Long, queries: List<String>): SourceManga? {
+internal suspend fun findBestMangaInSource(sourceId: Long, queries: List<String>): SourceManga? {
     for (q in queries) {
         val results = MangaSources.search(sourceId, q)
         if (results.isEmpty()) continue
