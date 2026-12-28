@@ -548,7 +548,6 @@ kotlin {
                 implementation("androidx.preference:preference-ktx:1.2.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-okio:1.10.0")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:1.10.0")
-                implementation("app.cash.quickjs:quickjs-android:0.9.2")
                 implementation(libs.coil.gif)
                 implementation("androidx.recyclerview:recyclerview:1.4.0")
                 implementation("com.squareup.okhttp3:okhttp:4.12.0")
