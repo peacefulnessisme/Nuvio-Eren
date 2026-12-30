@@ -81,6 +81,7 @@ fun DialogSurface(
             },
         )
     BasicAlertDialog(onDismissRequest = onDismissRequest, properties = properties) {
+        RefreshPopupWindowSize()
         Surface(
             modifier = dialogModifier,
             shape = tokens.shapes.dialog,
