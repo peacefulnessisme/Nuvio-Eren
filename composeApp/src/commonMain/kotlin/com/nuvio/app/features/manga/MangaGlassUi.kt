@@ -74,25 +74,22 @@ internal fun Modifier.frostedGlass(
     shape: Shape,
     fill: Color = MangaGlass.GlassFill,
     strongBorder: Boolean = false,
-    blurRadius: Dp = 14.dp,
+    blurRadius: Dp = 18.dp,
 ): Modifier = composed {
-    val rimBrush = if (strongBorder) MangaGlass.GlassBorderStrongBrush else MangaGlass.GlassBorderBrush
+    val tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     clip(shape)
         .ambientLiquidGlass(
             shape = shape,
-            tint = fill,
-            fallback = fill.copy(alpha = (fill.alpha + 0.25f).coerceAtMost(0.88f)),
+            tint = tint,
+            fallback = tint,
             blurRadius = blurRadius,
-            refractionHeight = if (strongBorder) 10.dp else 7.dp,
-            refractionAmount = if (strongBorder) 14.dp else 10.dp,
             withVibrancy = true,
-            withHighlight = true,
+            withHighlight = false,
             withShadow = false,
-            backdropOpacity = 0.72f,
         )
         .border(
-            width = if (strongBorder) 1.dp else 0.75.dp,
-            brush = rimBrush,
+            width = 1.dp,
+            color = Color.White.copy(alpha = 0.1f),
             shape = shape,
         )
 }

@@ -716,26 +716,65 @@ private fun MangaDetailsContent(
                         )
                     }
 
-                    // Circular frosted-glass action buttons matching Movie/TV Details
+                    // Circular action buttons matching Monster DetailActionButtons exactly
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FrostedCircleButton(
-                            icon = Icons.Rounded.Extension,
-                            contentDescription = "Extensions",
-                            size = 48.dp,
-                            iconSize = 21.dp,
-                            onClick = onExtensionsClick,
-                        )
-                        FrostedCircleButton(
-                            icon = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh",
-                            size = 48.dp,
-                            iconSize = 21.dp,
-                            onClick = onRefresh,
-                        )
+                        val actionTint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .ambientLiquidGlass(
+                                    shape = CircleShape,
+                                    tint = actionTint,
+                                    fallback = actionTint,
+                                ),
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clickable(onClick = onExtensionsClick),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Extension,
+                                    contentDescription = "Extensions",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .ambientLiquidGlass(
+                                    shape = CircleShape,
+                                    tint = actionTint,
+                                    fallback = actionTint,
+                                ),
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clickable(onClick = onRefresh),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

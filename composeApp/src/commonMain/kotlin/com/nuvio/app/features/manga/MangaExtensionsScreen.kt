@@ -1,26 +1,35 @@
 package com.nuvio.app.features.manga
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,8 +50,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
-import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioScreen
+import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.nuvio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,6 +66,8 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val textColor = MaterialTheme.colorScheme.onBackground
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val cardColor = MaterialTheme.nuvio.colors.surface
+    val cardBorder = Color.White.copy(alpha = 0.08f)
 
     var repos by remember { mutableStateOf(MangaExtensionsRepository.repos()) }
     var input by rememberSaveable { mutableStateOf("") }
@@ -71,7 +84,6 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
     var retry by remember { mutableStateOf(0) }
     var visibleLimit by remember(query, language, hideNsfw, repos) { mutableStateOf(INITIAL_PAGE_SIZE) }
 
-    // Refresh installed extensions whenever the user returns from system install/uninstall dialogs.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -196,73 +208,143 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
     }
 
     NuvioScreen {
-        item(key = "header", contentType = "header") {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FrostedBackButton(onClick = onBack, size = 42.dp)
-                Text(
-                    "Mihon Extensions",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-            }
+        stickyHeader {
+            NuvioScreenHeader(
+                title = "Mihon Extensions",
+                onBack = onBack,
+            )
+        }
+
+        // ADD REPOSITORY card matching Plugins screen layout
+        item(key = "add-repo-header", contentType = "section-header") {
+            Text(
+                text = "ADD REPOSITORY",
+                style = MaterialTheme.typography.labelMedium,
+                color = secondaryColor,
+                modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+            )
         }
 
         item(key = "add", contentType = "input") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            val canAdd = input.trim().startsWith("https://") || input.trim().startsWith("http://")
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = cardColor,
+                border = BorderStroke(1.dp, cardBorder),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    placeholder = { Text("Repository URL (e.g. Keiyoushi)", color = Color.White.copy(alpha = 0.45f)) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.White.copy(alpha = 0.72f),
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedContainerColor = MangaGlass.GlassFill,
-                        unfocusedContainerColor = MangaGlass.GlassFillSubtle,
-                        cursorColor = Color.White,
-                    ),
-                )
-                val canAdd = input.trim().startsWith("https://") || input.trim().startsWith("http://")
-                FrostedFilterPill(
-                    label = "Add",
-                    selected = canAdd,
-                    onClick = {
-                        if (canAdd) {
-                            updateRepos(repos + input.trim())
-                            input = ""
-                        }
-                    },
-                )
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        placeholder = {
+                            Text(
+                                "Repository URL (e.g. Keiyoushi)",
+                                color = Color.White.copy(alpha = 0.45f),
+                            )
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.White.copy(alpha = 0.5f),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedContainerColor = Color.Black.copy(alpha = 0.25f),
+                            unfocusedContainerColor = Color.Black.copy(alpha = 0.25f),
+                            cursorColor = Color.White,
+                        ),
+                    )
+                    Button(
+                        onClick = {
+                            if (canAdd) {
+                                updateRepos(repos + input.trim())
+                                input = ""
+                            }
+                        },
+                        enabled = canAdd,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color.Black,
+                            disabledContainerColor = Color.White.copy(alpha = 0.35f),
+                            disabledContentColor = Color.Black.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                    ) {
+                        Text("Add Extension Repository", fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
 
-        items(repos, key = { "repo-$it" }, contentType = { "repo" }) { repo ->
-            Row(
-                Modifier.fillMaxWidth()
-                    .frostedGlass(RoundedCornerShape(14.dp), fill = MangaGlass.GlassFillSubtle)
-                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        // INSTALLED REPOSITORIES section matching Plugins screen
+        if (repos.isNotEmpty()) {
+            item(key = "repos-header", contentType = "section-header") {
                 Text(
-                    repo,
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "INSTALLED REPOSITORIES (${repos.size})",
+                    style = MaterialTheme.typography.labelMedium,
                     color = secondaryColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp, start = 4.dp),
                 )
-                TextButton(onClick = { updateRepos(repos - repo) }) {
-                    Text("Remove", color = MaterialTheme.colorScheme.error)
+            }
+
+            items(repos, key = { "repo-$it" }, contentType = { "repo" }) { repo ->
+                val displayName = remember(repo) {
+                    repo.substringAfter("://").substringBefore("/").ifBlank { repo }
+                }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cardColor,
+                    border = BorderStroke(1.dp, cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = repo,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = secondaryColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = { updateRepos(repos - repo) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Remove repository",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                 }
             }
+        }
+
+        // Search + Filters
+        item(key = "filters-header", contentType = "section-header") {
+            Text(
+                text = "EXTENSIONS",
+                style = MaterialTheme.typography.labelMedium,
+                color = secondaryColor,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
         }
 
         item(key = "search", contentType = "input") {
@@ -271,15 +353,20 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                placeholder = { Text("Search ${availableByNsfw.size + installedByNsfw.size} extensions", color = Color.White.copy(alpha = 0.45f)) },
+                shape = RoundedCornerShape(14.dp),
+                placeholder = {
+                    Text(
+                        "Search ${availableByNsfw.size + installedByNsfw.size} extensions",
+                        color = Color.White.copy(alpha = 0.45f),
+                    )
+                },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color.White.copy(alpha = 0.72f),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                    focusedBorderColor = Color.White.copy(alpha = 0.5f),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedContainerColor = MangaGlass.GlassFill,
-                    unfocusedContainerColor = MangaGlass.GlassFillSubtle,
+                    focusedContainerColor = cardColor,
+                    unfocusedContainerColor = cardColor,
                     cursorColor = Color.White,
                 ),
             )
@@ -288,7 +375,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
         item(key = "filters", contentType = "filters") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "hide-nsfw") {
-                    FrostedFilterPill(
+                    ExtensionFilterChip(
                         label = if (hideNsfw) "Hide NSFW" else "Show NSFW",
                         selected = hideNsfw,
                         onClick = ::toggleHideNsfw,
@@ -296,14 +383,14 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 }
                 if (languages.isNotEmpty()) {
                     item(key = "lang-filter-all") {
-                        FrostedFilterPill(
+                        ExtensionFilterChip(
                             label = "All",
                             selected = language == null,
                             onClick = { language = null },
                         )
                     }
                     items(languages, key = { "lang-code-$it" }) { code ->
-                        FrostedFilterPill(
+                        ExtensionFilterChip(
                             label = if (code.equals("all", ignoreCase = true)) "Multi" else code,
                             selected = language == code,
                             onClick = { language = if (language == code) null else code },
@@ -313,21 +400,23 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
             }
         }
 
+        // INSTALLED EXTENSIONS cards matching Plugins provider cards
         item(key = "installed-header", contentType = "section-header") {
             Text(
                 text = "INSTALLED (${shownInstalled.size})",
                 style = MaterialTheme.typography.labelMedium,
                 color = secondaryColor,
-                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                modifier = Modifier.padding(top = 6.dp, start = 4.dp),
             )
         }
 
         if (shownInstalled.isEmpty()) {
             item(key = "installed-empty", contentType = "empty") {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier.fillMaxWidth().frostedGlass(RoundedCornerShape(16.dp), fill = MangaGlass.GlassFillSubtle),
+                    shape = RoundedCornerShape(18.dp),
+                    color = cardColor,
+                    border = BorderStroke(1.dp, cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = if (installed.isEmpty()) "No extensions installed on this device" else "No installed extensions match filters",
@@ -338,28 +427,15 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 }
             }
         } else {
-            itemsIndexed(
+            items(
                 items = shownInstalled,
-                key = { _, info -> "installed-${info.packageName}" },
-                contentType = { _, _ -> "installed-row" },
-            ) { index, info ->
-                val isFirst = index == 0
-                val isLast = index == shownInstalled.lastIndex
-                val shape = RoundedCornerShape(
-                    topStart = if (isFirst) 16.dp else 0.dp,
-                    topEnd = if (isFirst) 16.dp else 0.dp,
-                    bottomStart = if (isLast) 16.dp else 0.dp,
-                    bottomEnd = if (isLast) 16.dp else 0.dp,
-                )
+                key = { info -> "installed-${info.packageName}" },
+                contentType = { "installed-card" },
+            ) { info ->
                 val repoExt = repoByPackage[info.packageName]
                 val langs = info.languages.ifEmpty { repoExt?.languages.orEmpty() }
                 val isNsfw = info.nsfw || (repoExt?.nsfw == true)
-                val metaParts = buildList {
-                    val ver = info.version.ifBlank { repoExt?.version.orEmpty() }
-                    if (ver.isNotBlank()) add(ver)
-                    if (langs.isNotEmpty()) add(langs.take(4).joinToString())
-                    if (isNsfw) add("18+")
-                }
+                val ver = info.version.ifBlank { repoExt?.version.orEmpty() }
                 val statusText = when {
                     !info.trusted -> "Untrusted"
                     info.error != null -> info.error
@@ -368,67 +444,94 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 }
 
                 Surface(
-                    shape = shape,
-                    color = Color.Transparent,
-                    modifier = Modifier.fillMaxWidth().frostedGlass(shape, fill = MangaGlass.GlassFillSubtle),
+                    shape = RoundedCornerShape(18.dp),
+                    color = cardColor,
+                    border = BorderStroke(1.dp, cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column {
-                        if (!isFirst) {
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                        }
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (repoExt?.iconUrl != null) {
                                 AsyncImage(
                                     model = repoExt.iconUrl,
                                     contentDescription = null,
-                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
+                                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
                                 )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF1F3A2C)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Extension,
+                                        contentDescription = null,
+                                        tint = Color(0xFF4ADE80),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
-                            Column(Modifier.weight(1f)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = info.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = textColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (metaParts.isNotEmpty()) {
-                                    Text(
-                                        text = metaParts.joinToString("  •  "),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = secondaryColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
                                 Text(
                                     text = statusText,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = if (info.error != null) MaterialTheme.colorScheme.error else secondaryColor,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (!info.trusted) {
-                                    TextButton(
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                        onClick = {
-                                            MangaSources.trust(info.packageName)
-                                            installedReload++
-                                        },
-                                    ) { Text("Trust", color = Color.White) }
-                                }
-                                TextButton(
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    onClick = { MangaSources.uninstall(info.packageName) },
-                                ) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (ver.isNotBlank()) MetaTagChip(ver)
+                            langs.take(3).forEach { MetaTagChip(it) }
+                            if (isNsfw) MetaTagChip("18+")
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (!info.trusted) {
+                                Button(
+                                    onClick = {
+                                        MangaSources.trust(info.packageName)
+                                        installedReload++
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = Color.Black,
+                                    ),
+                                    modifier = Modifier.weight(1f).height(42.dp),
+                                ) { Text("Trust", fontWeight = FontWeight.SemiBold) }
                             }
+                            Button(
+                                onClick = { MangaSources.uninstall(info.packageName) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                                modifier = Modifier.weight(1f).height(42.dp),
+                            ) { Text("Uninstall", fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }
@@ -467,62 +570,66 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
         }
 
         if (visibleAvailable.isNotEmpty()) {
-            itemsIndexed(
+            items(
                 items = visibleAvailable,
-                key = { _, ext -> "avail-${ext.packageName}" },
-                contentType = { _, _ -> "available-row" },
-            ) { index, extension ->
-                val isFirst = index == 0
-                val isLast = index == visibleAvailable.lastIndex && remainingCount == 0
-                val shape = RoundedCornerShape(
-                    topStart = if (isFirst) 16.dp else 0.dp,
-                    topEnd = if (isFirst) 16.dp else 0.dp,
-                    bottomStart = if (isLast) 16.dp else 0.dp,
-                    bottomEnd = if (isLast) 16.dp else 0.dp,
-                )
-                val metaParts = buildList {
-                    if (extension.version.isNotBlank()) add(extension.version)
-                    if (extension.languages.isNotEmpty()) add(extension.languages.take(4).joinToString())
-                    if (extension.nsfw) add("18+")
-                }
+                key = { ext -> "avail-${ext.packageName}" },
+                contentType = { "available-card" },
+            ) { extension ->
                 Surface(
-                    shape = shape,
-                    color = Color.Transparent,
-                    modifier = Modifier.fillMaxWidth().frostedGlass(shape, fill = MangaGlass.GlassFillSubtle),
+                    shape = RoundedCornerShape(18.dp),
+                    color = cardColor,
+                    border = BorderStroke(1.dp, cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column {
-                        if (!isFirst) {
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                        }
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             AsyncImage(
                                 model = extension.iconUrl,
                                 contentDescription = null,
-                                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
+                                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
                             )
-                            Column(Modifier.weight(1f)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = extension.name,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = textColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = metaParts.joinToString("  •  "),
+                                    text = extension.packageName,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = secondaryColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            TextButton(onClick = { runCatching { uriHandler.openUri(extension.apkUrl) } }) {
-                                Text("Download", color = Color.White)
-                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (extension.version.isNotBlank()) MetaTagChip(extension.version)
+                            extension.languages.take(3).forEach { MetaTagChip(it) }
+                            if (extension.nsfw) MetaTagChip("18+")
+                        }
+
+                        Button(
+                            onClick = { runCatching { uriHandler.openUri(extension.apkUrl) } },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color.Black,
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                        ) {
+                            Text("Install / Download", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -530,21 +637,17 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
 
             if (remainingCount > 0) {
                 item(key = "load-more", contentType = "action") {
-                    val shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
-                    Surface(
-                        shape = shape,
-                        color = Color.Transparent,
-                        modifier = Modifier.fillMaxWidth().frostedGlass(shape, fill = MangaGlass.GlassFillSubtle),
+                    Button(
+                        onClick = { visibleLimit += PAGE_INCREMENT },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cardColor,
+                            contentColor = Color.White,
+                        ),
+                        border = BorderStroke(1.dp, cardBorder),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
                     ) {
-                        Column {
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                            TextButton(
-                                onClick = { visibleLimit += PAGE_INCREMENT },
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            ) {
-                                Text("Show more ($remainingCount remaining)", color = Color.White)
-                            }
-                        }
+                        Text("Show more ($remainingCount remaining)")
                     }
                 }
             }
@@ -558,5 +661,47 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
                 )
             }
         }
+
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun ExtensionFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(50)
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = if (selected) Color.White else MaterialTheme.nuvio.colors.surface,
+        border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.Black else Color.White.copy(alpha = 0.88f),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MetaTagChip(label: String) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Color.White.copy(alpha = 0.08f),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.78f),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            maxLines = 1,
+        )
     }
 }
