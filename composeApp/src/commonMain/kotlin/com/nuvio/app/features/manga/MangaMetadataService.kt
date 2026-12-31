@@ -417,7 +417,7 @@ object MangaMetadataService {
 
         val exactEntry = results.firstOrNull { entry ->
             val rec = entry["record"] as? JsonObject ?: return@firstOrNull false
-            val recTitle = normalize(rec.string("title").orEmpty())
+            val recTitle = normalize(rec.text("title").orEmpty())
             recTitle.isNotBlank() && recTitle in expectedTitles
         }
         val selectedRecord = (exactEntry ?: results.first())["record"] as? JsonObject ?: return@safeFetch null
@@ -436,7 +436,7 @@ object MangaMetadataService {
                     ) as? JsonObject
                 }
                 val animeObj = detail?.get("anime") as? JsonObject
-                val rawEnd = animeObj?.string("end")?.trim()?.takeIf { it.isNotBlank() }
+                val rawEnd = animeObj?.text("end")?.trim()?.takeIf { it.isNotBlank() }
                 val parsed = parseAnimeEndChapter(rawEnd)
                 if (parsed != null && rawEnd != null) {
                     val animeName = latestAnime.title.english?.takeIf { it.isNotBlank() }

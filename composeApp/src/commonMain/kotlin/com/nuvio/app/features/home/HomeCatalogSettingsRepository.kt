@@ -525,7 +525,7 @@ object HomeCatalogSettingsRepository {
         return true
     }
 
-    private fun ensureLoaded() {
+    internal fun ensureLoaded() {
         if (hasLoaded) return
         hasLoaded = true
 
