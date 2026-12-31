@@ -1580,10 +1580,10 @@ internal fun MangaChapterCard(
                                 Modifier.background(MaterialTheme.colorScheme.surfaceVariant, cardShape)
                             },
                         )
-                        .nuvioCardDepth(
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.1f),
                             shape = cardShape,
-                            surface = NuvioCardDepthSurface.EpisodeCards,
-                            fallbackBorderAlpha = 0.1f,
                         )
                 },
             )
@@ -1593,12 +1593,18 @@ internal fun MangaChapterCard(
             ),
     ) {
         Row(modifier = Modifier.fillMaxSize()) {
-            // Flush-left edge-to-edge thumbnail matching EpisodeListCard exactly
+            // Flush-left edge-to-edge thumbnail matching EpisodeListCard, with depth effect on image only
+            val thumbShape = RoundedCornerShape(topStart = cornerRadius, bottomStart = cornerRadius)
             Box(
                 modifier = Modifier
                     .width(imageWidth)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(topStart = cornerRadius, bottomStart = cornerRadius)),
+                    .clip(thumbShape)
+                    .nuvioCardDepth(
+                        shape = thumbShape,
+                        surface = NuvioCardDepthSurface.EpisodeCards,
+                        fallbackBorderAlpha = 0.1f,
+                    ),
             ) {
                 if (thumbUrl != null) {
                     AsyncImage(
