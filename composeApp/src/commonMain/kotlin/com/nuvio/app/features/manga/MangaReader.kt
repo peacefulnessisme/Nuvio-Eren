@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Layers
@@ -410,7 +411,13 @@ private fun ChapterReader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FrostedBackButton(onClick = onClose, size = 44.dp)
+                FrostedCircleButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    size = 44.dp,
+                    iconSize = 20.dp,
+                    onClick = onClose,
+                )
 
                 // Floating chapter title pill in center
                 Box(
@@ -566,16 +573,67 @@ private fun ChapterReader(
         },
     )
 
-    AnimatedVisibility(
-        visible = options,
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        MangaReaderSettingsScreen(
-            onBack = { options = false },
-            isTablet = false,
-        )
+    if (options) {
+        Dialog(
+            onDismissRequest = { options = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(onClick = { options = false }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .heightIn(max = 680.dp)
+                        .clickable(enabled = false, onClick = {})
+                        .frostedGlass(
+                            shape = RoundedCornerShape(28.dp),
+                            fill = MangaGlass.GlassFillStrong,
+                            strongBorder = true,
+                            blurRadius = 24.dp,
+                        ),
+                ) {
+                    Column(modifier = Modifier.padding(bottom = 12.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 14.dp, top = 16.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Reader Settings",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                            FrostedCircleButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                size = 38.dp,
+                                iconSize = 18.dp,
+                                onClick = { options = false },
+                            )
+                        }
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            MangaReaderSettingsControls(isTablet = false)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showSourcePicker && onSwitchSource != null) {

@@ -639,10 +639,28 @@ internal fun FloatingNavigationCircleButton(
             }
         }
         if (selected) {
+            val tokens = MaterialTheme.nuvio
+            val selectionHighlightBase = tokens.colors.surface.copy(alpha = NuvioTokens.Opacity.medium)
+            val selectionHighlightFill = accentColor.copy(alpha = accentColor.alpha * 0.2f)
+            val selectionHighlightRim = remember(accentColor) {
+                Brush.verticalGradient(
+                    listOf(
+                        accentColor.copy(alpha = accentColor.alpha * 0.6f),
+                        accentColor.copy(alpha = accentColor.alpha * 0.15f),
+                    ),
+                )
+            }
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .border(1.5.dp, accentColor.copy(alpha = 0.7f), CircleShape),
+                    .drawBehind {
+                        drawCircle(selectionHighlightBase)
+                        drawCircle(selectionHighlightFill)
+                        drawCircle(
+                            brush = selectionHighlightRim,
+                            style = Stroke(1.dp.toPx()),
+                        )
+                    },
             )
         }
         content()

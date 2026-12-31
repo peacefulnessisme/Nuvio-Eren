@@ -317,6 +317,51 @@ object MangaMetadataService {
         "https://images.metahub.space/logo/medium/$imdbId/img"
     }
 
+    private val heroLogoCacheLock = kotlinx.coroutines.sync.Mutex()
+    private val heroLogoCache = mutableMapOf<Int, String?>()
+
+    /**
+     * Fast, cached official transparent title logo lookup for the Manga hero carousel.
+     * Uses Cinemeta/Metahub (same CDN as Home/Details heroes) and returns immediately on cache hits.
+     */
+    suspend fun fetchHeroLogoUrl(manga: Manga): String? {
+        heroLogoCacheLock.withLock {
+            if (heroLogoCache.containsKey(manga.id)) return heroLogoCache[manga.id]
+        }
+        val title = manga.title.english?.takeIf { it.isNotBlank() }
+            ?: manga.title.userPreferred.takeIf { it.isNotBlank() }
+            ?: manga.title.romaji.orEmpty()
+        if (title.isBlank()) return null
+        val url = safeFetch(timeoutMs = 3_500L) {
+            val candidates = listOfNotNull(
+                manga.title.english?.takeIf { it.isNotBlank() },
+                manga.title.userPreferred.takeIf { it.isNotBlank() },
+                manga.title.romaji?.takeIf { it.isNotBlank() },
+            ).distinct()
+            val expected = candidates.map(::normalize).filter { it.isNotBlank() }.toSet()
+            val searchUrl = "https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeQuery(title)}.json"
+            val root = json.parseToJsonElement(httpGetText(searchUrl)) as? JsonObject ?: return@safeFetch null
+            val metas = (root["metas"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+            if (metas.isEmpty()) return@safeFetch null
+            val match = metas.firstOrNull { meta ->
+                val name = meta.text("name")?.let(::normalize).orEmpty()
+                name.isNotBlank() && name in expected
+            } ?: metas.firstOrNull { meta ->
+                val name = meta.text("name")?.let(::normalize).orEmpty()
+                name.isNotBlank() && expected.any { name.startsWith(it) || it.startsWith(name) }
+            } ?: return@safeFetch null
+            val imdbId = match.text("id")?.takeIf { it.startsWith("tt") } ?: return@safeFetch null
+            "https://images.metahub.space/logo/medium/$imdbId/img"
+        }
+        heroLogoCacheLock.withLock {
+            heroLogoCache[manga.id] = url
+        }
+        return url
+    }
+
+    fun cachedHeroLogos(): Map<Int, String> =
+        heroLogoCache.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+
     private suspend fun fetchMalRating(idMal: Int?, title: String): MangaExternalRating? = safeFetch {
         val url = if (idMal != null && idMal > 0) {
             "https://api.jikan.moe/v4/manga/$idMal"

@@ -69,12 +69,12 @@ internal fun LiquidGlassEffectSettings.shouldCaptureFloatingBar(): Boolean =
 internal object LiquidGlassEffectDefaults {
     val floatingBar = LiquidGlassEffectSettings(
         cornerRadiusPercent = 50f,
-        blurRadiusDp = 10f,
+        blurRadiusDp = 18f,
         refractionHeightDp = 20f,
         refractionAmountDp = 20f,
         chromaticAberration = false,
         depthEffect = false,
-        tintOpacity = 0.4f,
+        tintOpacity = 0.45f,
     )
     val selectionLens = LiquidGlassEffectSettings(
         cornerRadiusPercent = 50f,

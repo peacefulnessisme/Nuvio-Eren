@@ -83,7 +83,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import androidx.compose.runtime.derivedStateOf
 import com.nuvio.app.core.ui.ArtworkBackdrop
+import com.nuvio.app.core.ui.featherArtwork
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
@@ -483,13 +485,36 @@ private fun MangaDetailsContent(
         enabled = cinematicBackdropEnabled,
     )
     val glassEnabled = cinematicBackdropEnabled && isLiquidGlassSupported()
+    val cinematicBlurProgress by remember(listState) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 420f).coerceIn(0f, 1f)
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(background)) {
         if (cinematicBackdropEnabled) {
             ArtworkBackdrop(
                 image = cinematicBackdrop,
-                modifier = Modifier.nuvioBackdropSource(cinematicArtworkBackdrop),
-                scrim = SolidColor(background.copy(alpha = 0.36f)),
+                modifier = Modifier
+                    .nuvioBackdropSource(cinematicArtworkBackdrop),
+                scrim = Brush.verticalGradient(
+                    colors = listOf(
+                        background.copy(alpha = 0.08f + 0.28f * cinematicBlurProgress),
+                        background.copy(alpha = 0.22f + 0.24f * cinematicBlurProgress),
+                        background.copy(alpha = 0.42f + 0.16f * cinematicBlurProgress),
+                    ),
+                ),
+            )
+            // Keep the crisp unblurred hero edge hidden at scroll 0 and progressively reveal
+            // the blurred backdrop as the user scrolls down the detail page.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(background.copy(alpha = (1f - cinematicBlurProgress) * 0.22f)),
             )
         }
         CompositionLocalProvider(
@@ -510,7 +535,9 @@ private fun MangaDetailsContent(
                             AsyncImage(
                                 model = heroImage,
                                 contentDescription = manga.title.userPreferred,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(if (cinematicBackdropEnabled) Modifier.featherArtwork() else Modifier),
                                 contentScale = ContentScale.Crop,
                             )
                         }
@@ -518,9 +545,13 @@ private fun MangaDetailsContent(
                             Modifier.fillMaxSize().background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.Black.copy(alpha = 0.42f),
+                                        Color.Black.copy(alpha = 0.36f),
                                         Color.Transparent,
-                                        background.copy(alpha = if (cinematicBackdropEnabled) 0.55f else 0.65f),
+                                        if (cinematicBackdropEnabled) {
+                                            background.copy(alpha = 0.18f + 0.26f * cinematicBlurProgress)
+                                        } else {
+                                            background.copy(alpha = 0.65f)
+                                        },
                                         if (cinematicBackdropEnabled) Color.Transparent else background,
                                     ),
                                 ),
@@ -916,6 +947,7 @@ private fun MangaDetailsContent(
                         fallbackCover = cover,
                         isRead = isRead,
                         progressFraction = chProgress,
+                        useEpisodeCardStyle = !cinematicBackdropEnabled,
                         modifier = Modifier.padding(horizontal = side),
                         onClick = {
                             val startPage = if (
@@ -1429,6 +1461,7 @@ internal fun MangaChapterCard(
     modifier: Modifier = Modifier,
     isRead: Boolean = false,
     progressFraction: Float = 0f,
+    useEpisodeCardStyle: Boolean = true,
     onLongPress: (() -> Unit)? = null,
 ) {
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
@@ -1445,21 +1478,39 @@ internal fun MangaChapterCard(
             .height(cardHeight)
             .clip(cardShape)
             .then(
-                if (glassActive) {
-                    Modifier.ambientLiquidGlass(
-                        shape = cardShape,
-                        tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        blurRadius = 18.dp,
-                    )
+                if (useEpisodeCardStyle) {
+                    Modifier
+                        .ambientLiquidGlass(
+                            shape = cardShape,
+                            tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            blurRadius = 18.dp,
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.1f),
+                            shape = cardShape,
+                        )
                 } else {
-                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, cardShape)
+                    Modifier
+                        .then(
+                            if (glassActive) {
+                                Modifier.ambientLiquidGlass(
+                                    shape = cardShape,
+                                    tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    blurRadius = 18.dp,
+                                )
+                            } else {
+                                Modifier.background(MaterialTheme.colorScheme.surfaceVariant, cardShape)
+                            },
+                        )
+                        .nuvioCardDepth(
+                            shape = cardShape,
+                            surface = NuvioCardDepthSurface.EpisodeCards,
+                            fallbackBorderAlpha = 0.1f,
+                        )
                 },
-            )
-            .nuvioCardDepth(
-                shape = cardShape,
-                surface = NuvioCardDepthSurface.EpisodeCards,
-                fallbackBorderAlpha = 0.1f,
             )
             .combinedClickable(
                 onClick = onClick,
