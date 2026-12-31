@@ -278,6 +278,7 @@ private fun MangaDetailsContent(
     val progressEntry = progressMap[manga.id]
     val metaSettings by MetaScreenSettingsRepository.uiState.collectAsState()
     var chapterForActions by remember(manga.id) { mutableStateOf<MangaChapterMeta?>(null) }
+    var selectedCreator by remember(manga.id) { mutableStateOf<MetaPerson?>(null) }
 
     val volumes = remember(richMeta) { richMeta?.volumes.orEmpty() }
     val allChapters = remember(richMeta) { richMeta?.chapters.orEmpty() }
@@ -818,6 +819,8 @@ private fun MangaDetailsContent(
                         cast = creators,
                         title = "Creators",
                         horizontalScrollPadding = side,
+                        allowClickWithoutTmdbId = true,
+                        onCastClick = { person, _ -> selectedCreator = person },
                         modifier = Modifier.padding(horizontal = side),
                     )
                 }
@@ -1134,6 +1137,15 @@ private fun MangaDetailsContent(
             onToggleAllRead = {
                 MangaProgressRepository.setChaptersRead(manga, allChapters, read = !areAllRead)
             },
+        )
+    }
+
+    val creatorToShow = selectedCreator
+    if (creatorToShow != null) {
+        MangaCreatorDetailDialog(
+            person = creatorToShow,
+            onDismiss = { selectedCreator = null },
+            onMangaClick = onMangaClick,
         )
     }
 }

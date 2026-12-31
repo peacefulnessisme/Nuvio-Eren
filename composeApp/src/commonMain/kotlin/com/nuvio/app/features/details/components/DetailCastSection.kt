@@ -51,6 +51,7 @@ fun DetailCastSection(
     showHeader: Boolean = true,
     horizontalScrollPadding: Dp = 0.dp,
     onCastClick: ((MetaPerson, String?) -> Unit)? = null,
+    allowClickWithoutTmdbId: Boolean = false,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -84,7 +85,7 @@ fun DetailCastSection(
                         sizing = sizing,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
-                        onClick = if (onCastClick != null && person.tmdbId != null && person.tmdbId > 0) {
+                        onClick = if (onCastClick != null && (allowClickWithoutTmdbId || (person.tmdbId != null && person.tmdbId > 0))) {
                             { onCastClick(person, sharedTransitionKey) }
                         } else {
                             null

@@ -195,4 +195,113 @@ object MangaRepository {
         val data = response.data ?: error("AniList returned no data")
         return data.mapValues { it.value.media }
     }
+
+    private val staffCache = mutableMapOf<String, MangaStaffProfile?>()
+
+    suspend fun staffProfile(name: String): MangaStaffProfile? {
+        val key = name.trim().lowercase()
+        if (key.isBlank()) return null
+        if (staffCache.containsKey(key)) return staffCache[key]
+        val staffMediaFields = "id title{userPreferred english romaji} coverImage{large extraLarge} bannerImage description(asHtml:false) status averageScore genres startDate{year}"
+        val query = """
+            query(${"$"}search: String) {
+              Staff(search: ${"$"}search, sort: [SEARCH_MATCH]) {
+                id
+                name { full native }
+                image { large }
+                description(asHtml: false)
+                age
+                dateOfBirth { year month day }
+                homeTown
+                primaryOccupations
+                popularManga: staffMedia(type: MANGA, sort: [POPULARITY_DESC], perPage: 16) {
+                  nodes { $staffMediaFields }
+                }
+                latestManga: staffMedia(type: MANGA, sort: [START_DATE_DESC], perPage: 16) {
+                  nodes { $staffMediaFields }
+                }
+                topRatedManga: staffMedia(type: MANGA, sort: [SCORE_DESC], perPage: 16) {
+                  nodes { $staffMediaFields }
+                }
+              }
+            }
+        """.trimIndent()
+        val body = buildJsonObject {
+            put("query", query)
+            put("variables", buildJsonObject { put("search", name.trim()) })
+        }.toString()
+        val parsed = runCatching {
+            val response = json.decodeFromString<MangaStaffResponse>(httpPostJson(URL, body))
+            val s = response.data?.staff ?: return@runCatching null
+            MangaStaffProfile(
+                id = s.id,
+                name = s.name.full?.takeIf { it.isNotBlank() } ?: name.trim(),
+                nativeName = s.name.native,
+                imageUrl = s.image?.large,
+                description = s.description,
+                age = s.age,
+                birthYear = s.dateOfBirth?.year,
+                birthMonth = s.dateOfBirth?.month,
+                birthDay = s.dateOfBirth?.day,
+                homeTown = s.homeTown,
+                occupations = s.primaryOccupations.orEmpty(),
+                popularManga = s.popularManga?.nodes.orEmpty().distinctBy { it.id },
+                latestManga = s.latestManga?.nodes.orEmpty().distinctBy { it.id },
+                topRatedManga = s.topRatedManga?.nodes.orEmpty().distinctBy { it.id },
+            )
+        }.getOrNull()
+        staffCache[key] = parsed
+        return parsed
+    }
 }
+
+data class MangaStaffProfile(
+    val id: Int,
+    val name: String,
+    val nativeName: String? = null,
+    val imageUrl: String? = null,
+    val description: String? = null,
+    val age: Int? = null,
+    val birthYear: Int? = null,
+    val birthMonth: Int? = null,
+    val birthDay: Int? = null,
+    val homeTown: String? = null,
+    val occupations: List<String> = emptyList(),
+    val popularManga: List<Manga> = emptyList(),
+    val latestManga: List<Manga> = emptyList(),
+    val topRatedManga: List<Manga> = emptyList(),
+)
+
+@kotlinx.serialization.Serializable
+private data class MangaStaffResponse(val data: MangaStaffData? = null)
+
+@kotlinx.serialization.Serializable
+private data class MangaStaffData(@kotlinx.serialization.SerialName("Staff") val staff: MangaStaffNode? = null)
+
+@kotlinx.serialization.Serializable
+private data class MangaStaffNode(
+    val id: Int,
+    val name: MangaStaffNameNode = MangaStaffNameNode(),
+    val image: MangaStaffImageNode? = null,
+    val description: String? = null,
+    val age: Int? = null,
+    val dateOfBirth: MangaFuzzyDate? = null,
+    val homeTown: String? = null,
+    val primaryOccupations: List<String>? = null,
+    val popularManga: MangaMediaConnection? = null,
+    val latestManga: MangaMediaConnection? = null,
+    val topRatedManga: MangaMediaConnection? = null,
+)
+
+@kotlinx.serialization.Serializable
+private data class MangaStaffNameNode(val full: String? = null, val native: String? = null)
+
+@kotlinx.serialization.Serializable
+private data class MangaStaffImageNode(val large: String? = null)
+
+@kotlinx.serialization.Serializable
+private data class MangaFuzzyDate(val year: Int? = null, val month: Int? = null, val day: Int? = null)
+
+@kotlinx.serialization.Serializable
+private data class MangaMediaConnection(val nodes: List<Manga> = emptyList())
+
