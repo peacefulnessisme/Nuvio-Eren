@@ -68,6 +68,13 @@ import com.nuvio.app.features.home.components.HomeSkeletonHero
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.HomeContinueWatchingSectionBottomPadding
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
+import com.nuvio.app.features.livetv.LiveTvSportsActions
+import com.nuvio.app.features.livetv.LiveTvSportsHomePosition
+import com.nuvio.app.features.livetv.LiveTvSportsHomeRow
+import com.nuvio.app.features.livetv.LiveTvSportsHomeRowReserveHeight
+import com.nuvio.app.features.livetv.LiveTvSportsHomeSection
+import com.nuvio.app.features.livetv.LiveTvSportsHomeSheet
+import com.nuvio.app.features.livetv.rememberLiveTvSportsHomeRow
 import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.tracking.RewatchRunPosition
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
@@ -146,6 +153,7 @@ fun HomeScreen(
     continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
     onInitialContentRendered: (() -> Unit)? = null,
+    sportsActions: LiveTvSportsActions = LiveTvSportsActions(),
 ) {
     LaunchedEffect(Unit) {
         AddonRepository.initialize()
@@ -171,6 +179,7 @@ fun HomeScreen(
     val homeListState = rememberLazyListState()
     val continueWatchingListState = rememberLazyListState()
     val upcomingListState = rememberLazyListState()
+    val sportsRow = rememberLiveTvSportsHomeRow(homeListState)
     ScreenActivityEffect(homeListState, continueWatchingListState, upcomingListState) { active ->
         if (!active) {
             homeListState.stopScroll(MutatePriority.PreventUserInput)
@@ -1195,6 +1204,8 @@ fun HomeScreen(
         onInitialContentRendered?.invoke()
     }
 
+    LiveTvSportsHomeSheet(row = sportsRow, actions = sportsActions)
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val homeSectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value)
         val posterCardStyle = rememberPosterCardStyleUiState()
@@ -1213,6 +1224,7 @@ fun HomeScreen(
             continueWatchingLayout,
             posterCardStyle.widthDp,
             nativeBottomNavigationOverlayHeight,
+            sportsRow.isVisible,
         ) {
             if (
                 maxWidth.value < 600f &&
@@ -1224,6 +1236,8 @@ fun HomeScreen(
                     layout = continueWatchingLayout,
                     basePosterWidthDp = posterCardStyle.widthDp,
                 ) + nativeBottomNavigationOverlayHeight
+            } else if (maxWidth.value < 600f && sportsRow.isVisible) {
+                LiveTvSportsHomeRowReserveHeight + nativeBottomNavigationOverlayHeight
             } else {
                 null
             }
@@ -1302,6 +1316,7 @@ fun HomeScreen(
 
                 when {
                     isInitialHomeContentLoading -> {
+                        homeSportsSection(sportsRow, LiveTvSportsHomePosition.AboveContinueWatching, homeSectionPadding)
                         homeContinueWatchingSections(
                             preferences = continueWatchingPreferences,
                             continueWatchingItems = continueWatchingItems,
@@ -1322,6 +1337,7 @@ fun HomeScreen(
                             onDeleteSelected = onDeleteSelectedContinueWatching,
                             disintegrationRequest = continueWatchingDisintegrationRequest,
                         )
+                        homeSportsSection(sportsRow, LiveTvSportsHomePosition.BelowContinueWatching, homeSectionPadding)
                         items(3, contentType = { HOME_SKELETON_ROW_CONTENT_TYPE }) {
                             HomeSkeletonRow(
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -1330,6 +1346,7 @@ fun HomeScreen(
                     }
 
                     showNoSources -> {
+                        homeSportsSection(sportsRow, LiveTvSportsHomePosition.AboveContinueWatching, homeSectionPadding)
                         homeContinueWatchingSections(
                             preferences = continueWatchingPreferences,
                             continueWatchingItems = continueWatchingItems,
@@ -1350,6 +1367,7 @@ fun HomeScreen(
                             onDeleteSelected = onDeleteSelectedContinueWatching,
                             disintegrationRequest = continueWatchingDisintegrationRequest,
                         )
+                        homeSportsSection(sportsRow, LiveTvSportsHomePosition.BelowContinueWatching, homeSectionPadding)
                         item {
                             when {
                                 networkStatusUiState.isOfflineLike && addonManifestErrorMessage != null -> {
@@ -1390,6 +1408,7 @@ fun HomeScreen(
                     homeUiState.sections.isEmpty() && homeUiState.heroItems.isEmpty() &&
                         (!continueWatchingPreferences.isVisible || !hasContinueWatchingRows) &&
                         !hasRenderableCollectionRows -> {
+                        homeSportsSection(sportsRow, sportsRow.position, homeSectionPadding)
                         item {
                             val loadFailed = !homeUiState.errorMessage.isNullOrBlank()
                             if (networkStatusUiState.isOfflineLike && loadFailed) {
@@ -1428,6 +1447,7 @@ fun HomeScreen(
                     }
 
                     else -> {
+                        homeSportsSection(sportsRow, LiveTvSportsHomePosition.AboveContinueWatching, homeSectionPadding)
                         homeContinueWatchingSections(
                             preferences = continueWatchingPreferences,
                             continueWatchingItems = continueWatchingItems,
@@ -1448,6 +1468,7 @@ fun HomeScreen(
                             onDeleteSelected = onDeleteSelectedContinueWatching,
                             disintegrationRequest = continueWatchingDisintegrationRequest,
                         )
+                        homeSportsSection(sportsRow, LiveTvSportsHomePosition.BelowContinueWatching, homeSectionPadding)
 
                         keyedEnabledHomeItems.forEach { keyedSettingsItem ->
                             val settingsItem = keyedSettingsItem.value
@@ -1491,6 +1512,17 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+private fun LazyListScope.homeSportsSection(row: LiveTvSportsHomeRow, position: LiveTvSportsHomePosition, sectionPadding: Dp) {
+    if (!row.isVisible || row.position != position) return
+    item(key = HOME_SPORTS_SECTION_KEY, contentType = HOME_SPORTS_SECTION_KEY) {
+        LiveTvSportsHomeSection(
+            row = row,
+            sectionPadding = sectionPadding,
+            modifier = Modifier.padding(bottom = HomeContinueWatchingSectionBottomPadding),
+        )
     }
 }
 
@@ -1566,6 +1598,7 @@ private fun LazyListScope.homeContinueWatchingSections(
 private const val HOME_CATALOG_PREVIEW_LIMIT = 18
 private const val HOME_CONTINUE_WATCHING_SECTION_KEY = "home_continue_watching"
 private const val HOME_UPCOMING_SECTION_KEY = "home_upcoming"
+private const val HOME_SPORTS_SECTION_KEY = "home_sports"
 
 private const val HOME_CATALOG_ROW_CONTENT_TYPE = "home_catalog_row"
 private const val HOME_COLLECTION_ROW_CONTENT_TYPE = "home_collection_row"
