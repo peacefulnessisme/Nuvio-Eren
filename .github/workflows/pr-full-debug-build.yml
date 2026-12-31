@@ -31,14 +31,27 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Set up Android SDK and install NDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          if [ -z "${SDKMANAGER}" ]; then
+            echo "Android SDK command-line tools were not found under ${SDK_ROOT}" >&2
+            exit 1
+          fi
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          echo "Using sdkmanager: ${SDKMANAGER}"
 
       - name: Install required NDK with retry
         shell: bash
         run: |
           set -euo pipefail
           NDK_PACKAGE="ndk;28.2.13676358"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
           for attempt in 1 2 3; do
             echo "Installing ${NDK_PACKAGE} (attempt ${attempt}/3)"
             if sdkmanager --install "${NDK_PACKAGE}"; then
