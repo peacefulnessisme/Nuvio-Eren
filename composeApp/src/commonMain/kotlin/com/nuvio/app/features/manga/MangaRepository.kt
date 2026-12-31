@@ -24,7 +24,12 @@ data class MangaTitle(
 data class MangaCover(val extraLarge: String? = null, val large: String? = null)
 
 @Serializable
-data class Manga(val id: Int, val title: MangaTitle = MangaTitle(), val coverImage: MangaCover = MangaCover())
+data class Manga(
+    val id: Int,
+    val title: MangaTitle = MangaTitle(),
+    val coverImage: MangaCover = MangaCover(),
+    val startDate: MangaDate? = null,
+)
 
 @Serializable
 private data class MangaPage(val media: List<Manga> = emptyList())
@@ -40,7 +45,7 @@ data class MangaCatalogDef(
 
 object MangaRepository {
     private const val URL = "https://graphql.anilist.co"
-    private const val FIELDS = "media(type:MANGA,isAdult:false,%s){id title{userPreferred} coverImage{large extraLarge}}"
+    private const val FIELDS = "media(type:MANGA,isAdult:false,%s){id title{userPreferred} coverImage{large extraLarge} startDate{year}}"
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     private val lock = Mutex()
@@ -142,19 +147,32 @@ object MangaRepository {
 
     suspend fun home(): Map<String, List<Manga>> = homeProgressive { }
 
-    suspend fun search(query: String, genre: String?): List<Manga> {
+    suspend fun search(
+        query: String,
+        genre: String?,
+        sort: String? = null,
+        countryOfOrigin: String? = null,
+    ): List<Manga> {
+        val resolvedSort = when {
+            query.isNotBlank() && (sort == null || sort == "POPULARITY_DESC") -> "SEARCH_MATCH"
+            !sort.isNullOrBlank() -> sort
+            else -> "POPULARITY_DESC"
+        }
         val declarations = listOfNotNull(
             "\$search:String".takeIf { query.isNotBlank() },
             "\$genre:String".takeIf { genre != null },
+            "\$country:CountryCode".takeIf { !countryOfOrigin.isNullOrBlank() },
         ).joinToString(",")
         val args = listOfNotNull(
             "search:\$search".takeIf { query.isNotBlank() },
             "genre:\$genre".takeIf { genre != null },
-            if (query.isNotBlank()) "sort:SEARCH_MATCH" else "sort:POPULARITY_DESC",
+            "countryOfOrigin:\$country".takeIf { !countryOfOrigin.isNullOrBlank() },
+            "sort:$resolvedSort",
         ).joinToString(",")
         val variables = buildJsonObject {
             if (query.isNotBlank()) put("search", query.trim())
             if (genre != null) put("genre", genre)
+            if (!countryOfOrigin.isNullOrBlank()) put("country", countryOfOrigin)
         }
         val header = if (declarations.isEmpty()) "query" else "query($declarations)"
         return request("$header{${section("results", args, perPage = 24)}}", variables)["results"].orEmpty()

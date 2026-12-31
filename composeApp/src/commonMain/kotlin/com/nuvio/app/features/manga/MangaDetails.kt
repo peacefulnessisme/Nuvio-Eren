@@ -52,8 +52,9 @@ data class MangaRelated(
     val isAdult: Boolean = false,
     val title: MangaTitle = MangaTitle(),
     val coverImage: MangaCover = MangaCover(),
+    val startDate: MangaDate? = null,
 ) {
-    fun toManga() = Manga(id, title, coverImage)
+    fun toManga() = Manga(id, title, coverImage, startDate)
 }
 
 @Serializable
@@ -106,12 +107,12 @@ internal data class MangaDetailsData(@kotlinx.serialization.SerialName("Media") 
 @Serializable
 internal data class MangaDetailsResponse(val data: MangaDetailsData? = null)
 
-private const val RELATED = "id type isAdult title{userPreferred english romaji native} coverImage{extraLarge large}"
+private const val RELATED = "id type isAdult title{userPreferred english romaji native} coverImage{extraLarge large} startDate{year}"
 
 internal const val DETAILS_QUERY = "query(\$id:Int){Media(id:\$id,type:MANGA){" +
     "id idMal title{userPreferred english romaji native} coverImage{extraLarge large} bannerImage description(asHtml:false) " +
     "format status chapters volumes averageScore meanScore startDate{year} genres " +
-    "staff(sort:RELEVANCE,perPage:8){edges{role node{id name{full} image{large}}}} " +
+    "staff(sort:RELEVANCE,perPage:15){edges{role node{id name{full} image{large}}}} " +
     "characters(sort:[ROLE,RELEVANCE],perPage:20){nodes{id name{full} image{large}}} " +
     "relations{nodes{$RELATED}} " +
     "recommendations(sort:RATING_DESC,perPage:20){nodes{mediaRecommendation{$RELATED}}}}}"

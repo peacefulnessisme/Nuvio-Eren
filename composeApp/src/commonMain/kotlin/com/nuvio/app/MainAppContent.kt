@@ -1489,7 +1489,7 @@ internal fun MainAppContent(
                 if (startFromBeginning) {
                     MangaProgressRepository.resetCurrentChapterProgress(mangaId)
                 }
-                navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title)) {
+                navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title, autoResume = true)) {
                     launchSingleTop = true
                 }
             } else if (item.isCloudLibraryContinueWatchingItem()) {
@@ -1558,7 +1558,7 @@ internal fun MainAppContent(
         val onContinueWatchingClick: (ContinueWatchingItem) -> Unit = { item ->
             val mangaId = MangaProgressRepository.mangaIdFromItem(item)
             if (mangaId != null) {
-                navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title)) {
+                navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title, autoResume = true)) {
                     launchSingleTop = true
                 }
             } else if (
@@ -2285,6 +2285,7 @@ internal fun MainAppContent(
                 entry<MangaDetailRoute> { route ->
                     MangaDetailsScreen(
                         mangaId = route.mangaId,
+                        autoResume = route.autoResume,
                         onBack = rememberGuardedPopBackStack(navController, route),
                         onMangaClick = { manga ->
                             navController.navigate(

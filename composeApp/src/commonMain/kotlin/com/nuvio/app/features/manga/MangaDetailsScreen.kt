@@ -13,6 +13,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -75,22 +76,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
+import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioPosterCard
 import com.nuvio.app.core.ui.NuvioProgressBar
 import com.nuvio.app.core.ui.NuvioWatchedBadge
-import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
+import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.features.details.MetaEpisodeCardStyle
+import com.nuvio.app.features.details.MetaPerson
+import com.nuvio.app.features.details.MetaScreenSettingsRepository
+import com.nuvio.app.features.details.components.DetailCastSection
 import com.nuvio.app.features.details.components.ExpandableDescription
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -99,22 +105,31 @@ import nuvio.composeapp.generated.resources.anilist_logo
 import nuvio.composeapp.generated.resources.rating_mal
 import org.jetbrains.compose.resources.painterResource
 
+private data class ActiveChapterLaunch(
+    val chapter: MangaChapterMeta,
+    val initialPage: Int = 0,
+    val preferredSourceId: Long? = null,
+)
+
 @Composable
 fun MangaDetailsScreen(
     mangaId: Int,
     onBack: () -> Unit,
     onMangaClick: (Manga) -> Unit,
     onExtensionsClick: () -> Unit = {},
+    autoResume: Boolean = false,
 ) {
     var retry by remember(mangaId) { mutableStateOf(0) }
     var manga by remember(mangaId) { mutableStateOf<MangaDetails?>(null) }
     var richMeta by remember(mangaId) { mutableStateOf<MangaRichMetadata?>(null) }
     var loadingMeta by remember(mangaId) { mutableStateOf(false) }
     var failed by remember(mangaId) { mutableStateOf(false) }
-    var activeChapter by remember(mangaId) { mutableStateOf<MangaChapterMeta?>(null) }
+    var activeLaunch by remember(mangaId) { mutableStateOf<ActiveChapterLaunch?>(null) }
+    var didAutoResume by remember(mangaId, autoResume) { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         MangaProgressRepository.ensureLoaded()
+        MetaScreenSettingsRepository.ensureLoaded()
     }
 
     LaunchedEffect(mangaId, retry) {
@@ -133,13 +148,55 @@ fun MangaDetailsScreen(
         }
     }
 
+    // Continue Watching auto-resume: open reader immediately using last source, chapter, and page.
+    LaunchedEffect(autoResume, manga?.id, didAutoResume) {
+        val details = manga ?: return@LaunchedEffect
+        if (!autoResume || didAutoResume) return@LaunchedEffect
+        didAutoResume = true
+        val progress = MangaProgressRepository.entryFor(mangaId)
+        val resumeChapter = if (progress != null) {
+            MangaChapterMeta(
+                id = progress.lastChapterId ?: "resume-${progress.lastChapterNumberLabel}",
+                number = progress.lastChapterNumber,
+                numberLabel = progress.lastChapterNumberLabel,
+                volumeKey = "all",
+                volumeLabel = null,
+                title = progress.lastChapterTitle ?: "Chapter ${progress.lastChapterNumberLabel}",
+                releaseDate = details.startDate?.year?.toString(),
+                description = null,
+                thumbnailUrl = details.coverImage.extraLarge ?: details.coverImage.large,
+            )
+        } else {
+            MangaChapterMeta(
+                id = "fallback-1",
+                number = 1.0,
+                numberLabel = "1",
+                volumeKey = "all",
+                volumeLabel = null,
+                title = "Chapter 1",
+                releaseDate = details.startDate?.year?.toString(),
+                description = null,
+                thumbnailUrl = details.coverImage.extraLarge ?: details.coverImage.large,
+            )
+        }
+        val key = chapterKey(resumeChapter.number, resumeChapter.numberLabel)
+        val isCompleted = progress != null && key in progress.readChapterKeys
+        activeLaunch = ActiveChapterLaunch(
+            chapter = resumeChapter,
+            initialPage = if (isCompleted) 0 else (progress?.currentPage ?: 0),
+            preferredSourceId = progress?.lastSourceId,
+        )
+    }
+
     val details = manga
-    val selectedForSources = activeChapter
-    if (details != null && selectedForSources != null) {
-        MangaChapterSourcesScreen(
+    val launch = activeLaunch
+    if (details != null && launch != null) {
+        MangaAutoReaderHost(
             manga = details,
-            chapter = selectedForSources,
-            onClose = { activeChapter = null },
+            chapter = launch.chapter,
+            initialPage = launch.initialPage,
+            preferredSourceId = launch.preferredSourceId,
+            onClose = { activeLaunch = null },
             onExtensionsClick = onExtensionsClick,
         )
         return
@@ -171,7 +228,13 @@ fun MangaDetailsScreen(
                 loadingMeta = loadingMeta,
                 onBack = onBack,
                 onMangaClick = onMangaClick,
-                onOpenChapterSources = { activeChapter = it },
+                onLaunchChapter = { chapter, startPage, preferredSourceId ->
+                    activeLaunch = ActiveChapterLaunch(
+                        chapter = chapter,
+                        initialPage = startPage,
+                        preferredSourceId = preferredSourceId,
+                    )
+                },
                 onRefresh = { retry++ },
                 onExtensionsClick = onExtensionsClick,
             )
@@ -186,7 +249,7 @@ private fun MangaDetailsContent(
     loadingMeta: Boolean,
     onBack: () -> Unit,
     onMangaClick: (Manga) -> Unit,
-    onOpenChapterSources: (MangaChapterMeta) -> Unit,
+    onLaunchChapter: (MangaChapterMeta, Int, Long?) -> Unit,
     onRefresh: () -> Unit,
     onExtensionsClick: () -> Unit,
 ) {
@@ -200,6 +263,7 @@ private fun MangaDetailsContent(
 
     val progressMap by MangaProgressRepository.state.collectAsState()
     val progressEntry = progressMap[manga.id]
+    val metaSettings by MetaScreenSettingsRepository.uiState.collectAsState()
     var chapterForActions by remember(manga.id) { mutableStateOf<MangaChapterMeta?>(null) }
 
     val volumes = remember(richMeta) { richMeta?.volumes.orEmpty() }
@@ -254,7 +318,25 @@ private fun MangaDetailsContent(
         .mapNotNull { it.node.name.full }
         .distinct()
 
-    val characters = manga.characters?.nodes.orEmpty()
+    val creators = remember(manga.staff) {
+        manga.staff?.edges.orEmpty()
+            .filter { !it.node.name.full.isNullOrBlank() }
+            .groupBy { it.node.id }
+            .mapNotNull { (_, edges) ->
+                val person = edges.first().node
+                val name = person.name.full?.trim().orEmpty()
+                if (name.isBlank()) return@mapNotNull null
+                val roleLabel = edges.mapNotNull { it.role?.trim()?.takeIf(String::isNotEmpty) }
+                    .distinct()
+                    .joinToString(" • ")
+                    .ifBlank { null }
+                MetaPerson(
+                    name = name,
+                    role = roleLabel,
+                    photo = person.image?.large,
+                )
+            }
+    }
     val related = manga.relations?.nodes.orEmpty()
         .filter { it.type == "MANGA" && !it.isAdult }
         .distinctBy { it.id }
@@ -268,28 +350,76 @@ private fun MangaDetailsContent(
     val listState = rememberLazyListState()
     val topPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    val firstChapter = remember(allChapters, progressEntry) {
-        val resumeNum = progressEntry?.lastChapterNumber
-        val matched = if (progressEntry != null && !progressEntry.dismissedFromContinue) {
-            allChapters.firstOrNull { ch ->
-                (resumeNum != null && ch.number != null && kotlin.math.abs(ch.number - resumeNum) < 0.001) ||
-                    ch.numberLabel == progressEntry.lastChapterNumberLabel
-            }
+    val fallbackFirstChapter = remember(manga.id, volumes, description, cover) {
+        MangaChapterMeta(
+            id = "fallback-1",
+            number = 1.0,
+            numberLabel = "1",
+            volumeKey = volumes.firstOrNull()?.key ?: "all",
+            volumeLabel = volumes.firstOrNull()?.takeIf { it.key != "all" }?.let { "V${it.key}" },
+            title = "Chapter 1",
+            releaseDate = manga.startDate?.year?.toString(),
+            description = description.take(160).takeIf { it.isNotBlank() },
+            thumbnailUrl = cover,
+        )
+    }
+
+    // Dynamic Reading Button State: Read Ch. 1 / Resume Ch. X / Next Up • Ch. X
+    val readingAction = remember(allChapters, progressEntry, fallbackFirstChapter) {
+        val sorted = allChapters
+        if (progressEntry == null || (progressEntry.lastChapterId == null && progressEntry.readChapterKeys.isEmpty())) {
+            val ch = sorted.firstOrNull() ?: fallbackFirstChapter
+            Triple("Read Ch. ${ch.numberLabel}", ch, 0)
         } else {
-            null
+            val lastKey = chapterKey(progressEntry.lastChapterNumber, progressEntry.lastChapterNumberLabel)
+            val lastIdx = sorted.indexOfFirst { ch ->
+                chapterKey(ch.number, ch.numberLabel) == lastKey ||
+                    (progressEntry.lastChapterNumber != null && ch.number != null &&
+                        kotlin.math.abs(ch.number - progressEntry.lastChapterNumber) < 0.001)
+            }
+            val lastCompleted = lastKey in progressEntry.readChapterKeys
+            val hasUnfinishedLast = !lastCompleted && (
+                progressEntry.currentPage > 0 ||
+                    (progressEntry.chapterProgress[lastKey] ?: 0f) > 0f ||
+                    progressEntry.lastChapterId != null
+                )
+            when {
+                hasUnfinishedLast -> {
+                    val ch = if (lastIdx >= 0) {
+                        sorted[lastIdx]
+                    } else {
+                        MangaChapterMeta(
+                            id = progressEntry.lastChapterId ?: "resume-${progressEntry.lastChapterNumberLabel}",
+                            number = progressEntry.lastChapterNumber,
+                            numberLabel = progressEntry.lastChapterNumberLabel,
+                            volumeKey = "all",
+                            volumeLabel = null,
+                            title = progressEntry.lastChapterTitle ?: "Chapter ${progressEntry.lastChapterNumberLabel}",
+                            releaseDate = manga.startDate?.year?.toString(),
+                            description = null,
+                            thumbnailUrl = cover,
+                        )
+                    }
+                    Triple("Resume Ch. ${ch.numberLabel}", ch, progressEntry.currentPage.coerceAtLeast(0))
+                }
+                else -> {
+                    val nextUnread = if (lastIdx >= 0 && lastIdx + 1 < sorted.size) {
+                        sorted.subList(lastIdx + 1, sorted.size)
+                            .firstOrNull { !MangaProgressRepository.isChapterRead(progressEntry, it) }
+                    } else {
+                        null
+                    } ?: sorted.firstOrNull { !MangaProgressRepository.isChapterRead(progressEntry, it) }
+                    val ch = nextUnread ?: sorted.firstOrNull() ?: fallbackFirstChapter
+                    if (progressEntry.readChapterKeys.isNotEmpty() && nextUnread != null) {
+                        Triple("Next Up • Ch. ${ch.numberLabel}", ch, 0)
+                    } else {
+                        Triple("Read Ch. ${ch.numberLabel}", ch, 0)
+                    }
+                }
+            }
         }
-        matched ?: allChapters.firstOrNull()
-    } ?: MangaChapterMeta(
-        id = "fallback-1",
-        number = 1.0,
-        numberLabel = "1",
-        volumeKey = volumes.firstOrNull()?.key ?: "all",
-        volumeLabel = volumes.firstOrNull()?.takeIf { it.key != "all" }?.let { "V${it.key}" },
-        title = "Chapter 1",
-        releaseDate = manga.startDate?.year?.toString(),
-        description = description.take(160).takeIf { it.isNotBlank() },
-        thumbnailUrl = cover,
-    )
+    }
+    val (readingButtonLabel, readingButtonChapter, readingButtonPage) = readingAction
 
     if (showGoToDialog) {
         AlertDialog(
@@ -469,9 +599,15 @@ private fun MangaDetailsContent(
 
                     Spacer(Modifier.height(4.dp))
 
-                    // Primary white pill "Read" button (replaces "Play")
+                    // Primary white pill Reading button: Read Ch. 1 / Resume Ch. X / Next Up • Ch. X
                     Button(
-                        onClick = { onOpenChapterSources(firstChapter) },
+                        onClick = {
+                            onLaunchChapter(
+                                readingButtonChapter,
+                                readingButtonPage,
+                                progressEntry?.lastSourceId,
+                            )
+                        },
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,
@@ -486,20 +622,15 @@ private fun MangaDetailsContent(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
-                        val label = if (firstChapter.volumeLabel != null) {
-                            "Read ${firstChapter.volumeLabel} C${firstChapter.numberLabel}"
-                        } else {
-                            "Read Ch. ${firstChapter.numberLabel}"
-                        }
                         Text(
-                            text = label,
+                            text = readingButtonLabel,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.Black,
                         )
                     }
 
-                    // Circular frosted-glass action buttons matching Screenshot 3
+                    // Circular frosted-glass action buttons matching Movie/TV Details
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
@@ -523,68 +654,15 @@ private fun MangaDetailsContent(
                 }
             }
 
-            // Characters row matching Screenshot 3 "Cast"
-            if (characters.isNotEmpty()) {
-                item(key = "cast") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "Cast",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = textColor,
-                            modifier = Modifier.padding(horizontal = side),
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = side),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            items(characters, key = { it.id }) { person ->
-                                Column(
-                                    modifier = Modifier.width(82.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    val imageUrl = person.image?.large
-                                    val initials = person.name.full.orEmpty()
-                                        .split(" ")
-                                        .filter { it.isNotBlank() }
-                                        .take(2)
-                                        .joinToString("") { it.first().uppercase() }
-                                        .ifBlank { "?" }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(72.dp)
-                                            .frostedGlass(CircleShape, fill = MangaGlass.GlassFill, strongBorder = true),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (!imageUrl.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = imageUrl,
-                                                contentDescription = person.name.full,
-                                                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                                contentScale = ContentScale.Crop,
-                                            )
-                                        } else {
-                                            Text(
-                                                text = initials,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = Color.White.copy(alpha = 0.85f),
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = person.name.full.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = textColor,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
+            // Creators row reusing Nuvio's DetailCastSection (replaces Characters)
+            if (creators.isNotEmpty()) {
+                item(key = "creators") {
+                    DetailCastSection(
+                        cast = creators,
+                        title = "Creators",
+                        horizontalScrollPadding = side,
+                        modifier = Modifier.padding(horizontal = side),
+                    )
                 }
             }
 
@@ -695,11 +773,73 @@ private fun MangaDetailsContent(
                 }
             }
 
-            // Chapter cards matching Screenshot 1 Episode cards
+            // Chapter cards supporting Nuvio's Episode Cards display mode (Horizontal & List)
             if (filteredChapters.isEmpty() && loadingMeta) {
                 item(key = "chapters-loading") {
                     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Color.White)
+                    }
+                }
+            } else if (metaSettings.episodeCardStyle == MetaEpisodeCardStyle.Horizontal) {
+                item(key = "chapters-horizontal-row") {
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val maxWidthDp = maxWidth.value
+                        val cardWidth = when {
+                            maxWidthDp >= 1300f -> 420.dp
+                            maxWidthDp >= 1000f -> 384.dp
+                            maxWidthDp >= 760f -> 340.dp
+                            else -> 296.dp
+                        }
+                        val cardHeight = when {
+                            maxWidthDp >= 1300f -> 256.dp
+                            maxWidthDp >= 1000f -> 236.dp
+                            maxWidthDp >= 760f -> 212.dp
+                            else -> 184.dp
+                        }
+                        val itemSpacing = when {
+                            maxWidthDp >= 1300f -> 18.dp
+                            maxWidthDp >= 1000f -> 16.dp
+                            maxWidthDp >= 760f -> 14.dp
+                            else -> 12.dp
+                        }
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .nuvioHorizontalScrollBleed(side),
+                            contentPadding = PaddingValues(horizontal = side),
+                            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+                        ) {
+                            items(
+                                items = filteredChapters,
+                                key = { "ch-h-${it.id}-${it.volumeKey}-${it.numberLabel}" },
+                            ) { chapter ->
+                                val isRead = MangaProgressRepository.isChapterRead(progressEntry, chapter)
+                                val chProgress = MangaProgressRepository.chapterProgressFraction(progressEntry, chapter)
+                                MangaChapterHorizontalCard(
+                                    chapter = chapter,
+                                    fallbackCover = cover,
+                                    isRead = isRead,
+                                    progressFraction = chProgress,
+                                    cardWidth = cardWidth,
+                                    cardHeight = cardHeight,
+                                    onClick = {
+                                        val startPage = if (
+                                            progressEntry != null &&
+                                            !isRead &&
+                                            chapterKey(progressEntry.lastChapterNumber, progressEntry.lastChapterNumberLabel) ==
+                                                chapterKey(chapter.number, chapter.numberLabel)
+                                        ) {
+                                            progressEntry.currentPage.coerceAtLeast(0)
+                                        } else {
+                                            0
+                                        }
+                                        onLaunchChapter(chapter, startPage, progressEntry?.lastSourceId)
+                                    },
+                                    onLongPress = { chapterForActions = chapter },
+                                    onToggleRead = { MangaProgressRepository.toggleChapterRead(manga, chapter) },
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -715,14 +855,26 @@ private fun MangaDetailsContent(
                         isRead = isRead,
                         progressFraction = chProgress,
                         modifier = Modifier.padding(horizontal = side),
-                        onClick = { onOpenChapterSources(chapter) },
+                        onClick = {
+                            val startPage = if (
+                                progressEntry != null &&
+                                !isRead &&
+                                chapterKey(progressEntry.lastChapterNumber, progressEntry.lastChapterNumberLabel) ==
+                                    chapterKey(chapter.number, chapter.numberLabel)
+                            ) {
+                                progressEntry.currentPage.coerceAtLeast(0)
+                            } else {
+                                0
+                            }
+                            onLaunchChapter(chapter, startPage, progressEntry?.lastSourceId)
+                        },
                         onLongPress = { chapterForActions = chapter },
                         onToggleRead = { MangaProgressRepository.toggleChapterRead(manga, chapter) },
                     )
                 }
             }
 
-            // Manga Details key-value section matching Screenshot 2 "Movie Details"
+            // Manga Details key-value section matching Movie/TV Details
             val factRows = buildList {
                 manga.status?.takeIf { it.isNotBlank() }?.let { add("Status" to it.toLabel()) }
                 manga.startDate?.year?.let { add("Release Year" to it.toString()) }
@@ -762,7 +914,7 @@ private fun MangaDetailsContent(
                 }
             }
 
-            // Related & Recommended rails using NuvioPosterCard (inherits Depth Effect)
+            // Related & Recommended rails using NuvioPosterCard (inherits Depth Effect & Hide Labels)
             listOf("Related" to related, "Recommended" to recommended).forEach { (title, list) ->
                 if (list.isNotEmpty()) {
                     item(key = "rail-$title") {
@@ -782,6 +934,7 @@ private fun MangaDetailsContent(
                                     NuvioPosterCard(
                                         title = it.title.userPreferred,
                                         imageUrl = it.coverImage.extraLarge ?: it.coverImage.large,
+                                        detailLine = it.startDate?.year?.toString(),
                                         onClick = { onMangaClick(it) },
                                     )
                                 }
@@ -938,6 +1091,195 @@ private fun PillRatingLogo(shortLabel: String, bg: Color) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+internal fun MangaChapterHorizontalCard(
+    chapter: MangaChapterMeta,
+    fallbackCover: String?,
+    cardWidth: androidx.compose.ui.unit.Dp,
+    cardHeight: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isRead: Boolean = false,
+    progressFraction: Float = 0f,
+    onLongPress: (() -> Unit)? = null,
+    onToggleRead: (() -> Unit)? = null,
+) {
+    val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
+    val cardShape = RoundedCornerShape(cornerRadius)
+    val thumbUrl = chapter.thumbnailUrl?.takeIf { it.isNotBlank() } ?: fallbackCover?.takeIf { it.isNotBlank() }
+    val badgeText = listOfNotNull(chapter.volumeLabel, "CH ${chapter.numberLabel}").joinToString(" ")
+    val showProgress = progressFraction > 0f && !isRead
+
+    Box(
+        modifier = modifier
+            .width(cardWidth)
+            .height(cardHeight)
+            .clip(cardShape)
+            .ambientLiquidGlass(
+                shape = cardShape,
+                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                blurRadius = 18.dp,
+            )
+            .nuvioCardDepth(
+                shape = cardShape,
+                surface = NuvioCardDepthSurface.EpisodeCards,
+                fallbackBorderAlpha = 0.12f,
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+            ),
+    ) {
+        if (thumbUrl != null) {
+            AsyncImage(
+                model = thumbUrl,
+                contentDescription = chapter.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.42f to Color.Transparent,
+                        0.56f to Color.Black.copy(alpha = 0.20f),
+                        0.70f to Color.Black.copy(alpha = 0.45f),
+                        0.84f to Color.Black.copy(alpha = 0.68f),
+                        1f to Color.Black.copy(alpha = 0.92f),
+                    ),
+                ),
+        )
+
+        // Top-left chapter badge matching EpisodeCodeBadge
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Color.Black.copy(alpha = 0.85f))
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+        ) {
+            Text(
+                text = badgeText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.sp,
+                ),
+                color = Color.White.copy(alpha = 0.92f),
+                maxLines = 1,
+            )
+        }
+
+        // Top-right read badge matching NuvioWatchedBadge
+        if (isRead) {
+            NuvioWatchedBadge(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .then(
+                        if (onToggleRead != null) Modifier.clickable(onClick = onToggleRead) else Modifier,
+                    ),
+            )
+        } else if (onToggleRead != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(onClick = onToggleRead),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Visibility,
+                    contentDescription = "Mark as read",
+                    tint = Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    bottom = if (showProgress) 16.dp else 12.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = chapter.title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 18.sp,
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!chapter.releaseDate.isNullOrBlank() || chapter.rating != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    chapter.releaseDate?.takeIf { it.isNotBlank() }?.let { date ->
+                        Text(
+                            text = date,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = Color.White.copy(alpha = 0.76f),
+                            maxLines = 1,
+                        )
+                    }
+                    chapter.rating?.let { MangaRatingBadge(it) }
+                }
+            }
+            if (!chapter.description.isNullOrBlank()) {
+                Text(
+                    text = chapter.description,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    ),
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (showProgress) {
+            NuvioProgressBar(
+                progress = progressFraction,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                height = 3.dp,
+                trackColor = Color.White.copy(alpha = 0.25f),
+                fillColor = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 internal fun MangaChapterCard(
     chapter: MangaChapterMeta,
     fallbackCover: String?,
@@ -966,10 +1308,10 @@ internal fun MangaChapterCard(
                 fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                 blurRadius = 18.dp,
             )
-            .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = 0.1f),
+            .nuvioCardDepth(
                 shape = cardShape,
+                surface = NuvioCardDepthSurface.EpisodeCards,
+                fallbackBorderAlpha = 0.1f,
             )
             .combinedClickable(
                 onClick = onClick,

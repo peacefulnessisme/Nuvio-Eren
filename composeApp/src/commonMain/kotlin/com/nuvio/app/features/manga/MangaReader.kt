@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -23,9 +24,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -33,7 +36,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -41,6 +46,7 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -85,17 +91,27 @@ fun MangaReader(
     manga: MangaDetails? = null,
     initialChapterMeta: MangaChapterMeta? = null,
     initialPage: Int = 0,
+    sourceName: String? = null,
+    availableSources: List<MangaResolvedSourceMatch> = emptyList(),
+    onSwitchSource: ((MangaResolvedSourceMatch, Double?, Int) -> Unit)? = null,
+    onSourceFailed: ((Long, Double?, Int) -> Unit)? = null,
 ) {
-    var index by remember { mutableStateOf(start.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))) }
+    var index by remember(sourceId, chapters, start) {
+        mutableStateOf(start.coerceIn(0, (chapters.size - 1).coerceAtLeast(0)))
+    }
     if (chapters.isEmpty()) return
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        key(index) {
+        key(sourceId, index) {
             ChapterReader(
                 sourceId = sourceId,
+                sourceName = sourceName,
                 chapter = chapters[index],
                 startPage = if (index == start) initialPage else 0,
                 manga = manga,
                 chapterMeta = if (index == start) initialChapterMeta else null,
+                availableSources = availableSources,
+                onSwitchSource = onSwitchSource,
+                onSourceFailed = onSourceFailed,
                 onClose = onClose,
                 onPrevious = if (index < chapters.lastIndex) ({ index++ }) else null,
                 onNext = if (index > 0) ({ index-- }) else null,
@@ -107,10 +123,14 @@ fun MangaReader(
 @Composable
 private fun ChapterReader(
     sourceId: Long,
+    sourceName: String? = null,
     chapter: SourceChapter,
     startPage: Int = 0,
     manga: MangaDetails? = null,
     chapterMeta: MangaChapterMeta? = null,
+    availableSources: List<MangaResolvedSourceMatch> = emptyList(),
+    onSwitchSource: ((MangaResolvedSourceMatch, Double?, Int) -> Unit)? = null,
+    onSourceFailed: ((Long, Double?, Int) -> Unit)? = null,
     onClose: () -> Unit,
     onPrevious: (() -> Unit)?,
     onNext: (() -> Unit)?,
@@ -126,6 +146,12 @@ private fun ChapterReader(
     var current by remember { mutableStateOf(startPage.coerceAtLeast(0)) }
     var menu by remember { mutableStateOf(true) }
     var options by remember { mutableStateOf(false) }
+    var showSourcePicker by remember { mutableStateOf(false) }
+    var didAutoFallback by remember(sourceId, chapter.url) { mutableStateOf(false) }
+
+    val currentChapterNumber = remember(chapter, chapterMeta) {
+        chapter.number ?: extractChapterNumber(chapter.name) ?: chapterMeta?.number
+    }
 
     // Page jumper callback updated by active reader layout (pager or vertical list)
     var jumpToPage by remember { mutableStateOf<(Int) -> Unit>({}) }
@@ -147,22 +173,32 @@ private fun ChapterReader(
         }
     }
 
-    LaunchedEffect(retry) {
+    LaunchedEffect(sourceId, chapter.url, retry) {
         error = null
         try {
             count = MangaSources.pageCount(sourceId, chapter)
-            if (count == 0) error = "No pages found"
+            if (count == 0) {
+                error = "No pages found"
+                if (!didAutoFallback && onSourceFailed != null && availableSources.size > 1) {
+                    didAutoFallback = true
+                    onSourceFailed(sourceId, currentChapterNumber, current)
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             error = e.message ?: e.toString()
+            if (!didAutoFallback && onSourceFailed != null && availableSources.size > 1) {
+                didAutoFallback = true
+                onSourceFailed(sourceId, currentChapterNumber, current)
+            }
         }
     }
 
     // Persist reading progress so Continue Reading stays synced on Home.
-    LaunchedEffect(current, count, manga?.id, chapter.url) {
+    LaunchedEffect(current, count, manga?.id, chapter.url, sourceId) {
         if (manga == null || count <= 0) return@LaunchedEffect
-        val chNumber = chapter.number ?: extractChapterNumber(chapter.name) ?: chapterMeta?.number
+        val chNumber = currentChapterNumber
         val chLabel = when {
             chNumber != null -> {
                 val rounded = chNumber.toLong()
@@ -182,6 +218,8 @@ private fun ChapterReader(
             chapterTitle = chapter.name.ifBlank { chapterMeta?.title },
             currentPage = current.coerceIn(0, (count - 1).coerceAtLeast(0)),
             totalPages = count,
+            sourceId = sourceId,
+            sourceName = sourceName,
         )
     }
 
@@ -392,6 +430,17 @@ private fun ChapterReader(
                     )
                 }
 
+                // In-reader source switcher button (no leaving reader or separate screen)
+                if (availableSources.isNotEmpty() && onSwitchSource != null) {
+                    FrostedCircleButton(
+                        icon = Icons.Rounded.Layers,
+                        contentDescription = "Switch source",
+                        size = 44.dp,
+                        iconSize = 20.dp,
+                        onClick = { showSourcePicker = true },
+                    )
+                }
+
                 // Quick reading-mode cycle circle button
                 FrostedCircleButton(
                     icon = if (settings.mode == 2) Icons.Rounded.SwapVert else Icons.Rounded.SwapHoriz,
@@ -562,6 +611,113 @@ private fun ChapterReader(
             }
         }
     }
+
+    if (showSourcePicker && onSwitchSource != null) {
+        Dialog(
+            onDismissRequest = { showSourcePicker = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = Color.Transparent,
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .heightIn(max = 520.dp)
+                    .frostedGlass(
+                        RoundedCornerShape(28.dp),
+                        fill = MangaGlass.GlassFillStrong,
+                        strongBorder = true,
+                        blurRadius = 22.dp,
+                    ),
+            ) {
+                Column(modifier = Modifier.padding(bottom = 12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 16.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Switch Source",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "${availableSources.size} available sources",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.65f),
+                            )
+                        }
+                        FrostedCircleButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                            onClick = { showSourcePicker = false },
+                        )
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(availableSources, key = { it.source.id }) { candidate ->
+                            val isActive = candidate.source.id == sourceId
+                            val shape = RoundedCornerShape(16.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .frostedGlass(
+                                        shape = shape,
+                                        fill = if (isActive) Color.White.copy(alpha = 0.22f) else MangaGlass.GlassFill,
+                                        strongBorder = isActive,
+                                    )
+                                    .clickable {
+                                        showSourcePicker = false
+                                        if (!isActive) {
+                                            onSwitchSource(candidate, currentChapterNumber, current)
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "${candidate.source.name} • ${candidate.source.language.uppercase()}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${candidate.extensionName} • ${candidate.chapters.size} chapters",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.68f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (isActive) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Active source",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -575,10 +731,10 @@ private fun PageImage(
 ) {
     val settings = MangaReaderPreferences.settings
     val sharpen = if (settings.sharpen) settings.strength else 0
-    var url by remember(page, sharpen) { mutableStateOf<String?>(null) }
-    var failed by remember(page, sharpen) { mutableStateOf(false) }
-    var retry by remember(page) { mutableStateOf(0) }
-    LaunchedEffect(page, sharpen, retry) {
+    var url by remember(sourceId, page, sharpen) { mutableStateOf<String?>(null) }
+    var failed by remember(sourceId, page, sharpen) { mutableStateOf(false) }
+    var retry by remember(sourceId, page) { mutableStateOf(0) }
+    LaunchedEffect(sourceId, page, sharpen, retry) {
         failed = false
         try {
             url = MangaSources.pageImage(sourceId, chapter, page, sharpen)

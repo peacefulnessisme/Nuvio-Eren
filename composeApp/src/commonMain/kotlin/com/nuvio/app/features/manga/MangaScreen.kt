@@ -5,14 +5,15 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -24,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.NuvioDropdownChip
+import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.NuvioPosterCard
 import com.nuvio.app.core.ui.NuvioScreen
 import kotlinx.coroutines.CancellationException
@@ -46,6 +48,22 @@ import kotlinx.coroutines.delay
 private val Genres = listOf(
     "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mystery",
     "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller",
+)
+
+private val TypeOptions = listOf(
+    NuvioDropdownOption(key = "", label = "All Manga"),
+    NuvioDropdownOption(key = "JP", label = "Manga"),
+    NuvioDropdownOption(key = "KR", label = "Manhwa"),
+    NuvioDropdownOption(key = "CN", label = "Manhua"),
+)
+
+private val SortOptions = listOf(
+    NuvioDropdownOption(key = "POPULARITY_DESC", label = "Popular"),
+    NuvioDropdownOption(key = "TRENDING_DESC", label = "Trending"),
+    NuvioDropdownOption(key = "SCORE_DESC", label = "Top Rated"),
+    NuvioDropdownOption(key = "FAVOURITES_DESC", label = "Most Favorited"),
+    NuvioDropdownOption(key = "UPDATED_AT_DESC", label = "Recently Updated"),
+    NuvioDropdownOption(key = "START_DATE_DESC", label = "Latest Releases"),
 )
 
 @Composable
@@ -57,6 +75,8 @@ fun MangaScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
+    var originFilter by rememberSaveable { mutableStateOf("") }
+    var sortFilter by rememberSaveable { mutableStateOf("POPULARITY_DESC") }
     var retry by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(MangaRepository.cachedHome().isEmpty()) }
     var failed by remember { mutableStateOf(false) }
@@ -70,10 +90,12 @@ fun MangaScreen(
         )
     }
 
-    LaunchedEffect(query, genre, retry) {
+    val isFiltering = query.isNotBlank() || genre != null || originFilter.isNotBlank() || sortFilter != "POPULARITY_DESC"
+
+    LaunchedEffect(query, genre, originFilter, sortFilter, retry) {
         failed = false
         try {
-            if (query.isBlank() && genre == null) {
+            if (!isFiltering) {
                 if (rows.isEmpty()) loading = true
                 MangaRepository.homeProgressive { homeMap ->
                     val nextRows = MangaRepository.Catalogs.mapNotNull { cat ->
@@ -88,8 +110,14 @@ fun MangaScreen(
                 loading = true
                 rows = emptyList()
                 delay(350)
-                rows = listOf("Results" to MangaRepository.search(query, genre))
-                    .filter { it.second.isNotEmpty() }
+                rows = listOf(
+                    "Results" to MangaRepository.search(
+                        query = query,
+                        genre = genre,
+                        sort = sortFilter,
+                        countryOfOrigin = originFilter.ifBlank { null },
+                    ),
+                ).filter { it.second.isNotEmpty() }
             }
         } catch (e: CancellationException) {
             throw e
@@ -99,8 +127,15 @@ fun MangaScreen(
         loading = false
     }
 
+    val genreOptions = remember {
+        buildList {
+            add(NuvioDropdownOption(key = "", label = "All Genres"))
+            addAll(Genres.map { NuvioDropdownOption(key = it, label = it) })
+        }
+    }
+
     NuvioScreen(modifier = modifier) {
-        // Header matching Discover / Search screenshots
+        // Header matching Discover / Search
         item(key = "header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -131,7 +166,7 @@ fun MangaScreen(
             }
         }
 
-        // Expandable frosted glass search pill matching Screenshot 4
+        // Expandable search bar matching Nuvio Search styling
         item(key = "search", contentType = "search") {
             AnimatedVisibility(
                 visible = searchExpanded || query.isNotBlank(),
@@ -170,26 +205,35 @@ fun MangaScreen(
             }
         }
 
-        // Frosted genre filter pills
-        item(key = "genres", contentType = "genres") {
-            LazyRow(
+        // Dropdown filter row identical to Movies & TV Shows DiscoverFilterRow
+        item(key = "filters", contentType = "filters") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 2.dp),
             ) {
-                item(key = "genre-all") {
-                    FrostedFilterPill(
-                        label = "All Genres",
-                        selected = genre == null,
-                        onClick = { genre = null },
-                    )
-                }
-                items(Genres, key = { "genre-$it" }) { name ->
-                    FrostedFilterPill(
-                        label = name,
-                        selected = genre == name,
-                        onClick = { genre = if (genre == name) null else name },
-                    )
-                }
+                NuvioDropdownChip(
+                    title = "Select Type",
+                    label = TypeOptions.firstOrNull { it.key == originFilter }?.label ?: "All Manga",
+                    selectedKey = originFilter,
+                    options = TypeOptions,
+                    onSelected = { originFilter = it.key },
+                )
+                NuvioDropdownChip(
+                    title = "Select Catalog",
+                    label = SortOptions.firstOrNull { it.key == sortFilter }?.label ?: "Popular",
+                    selectedKey = sortFilter,
+                    options = SortOptions,
+                    onSelected = { sortFilter = it.key },
+                )
+                NuvioDropdownChip(
+                    title = "Select Genre",
+                    label = genre ?: "All Genres",
+                    selectedKey = genre ?: "",
+                    options = genreOptions,
+                    onSelected = { option -> genre = option.key.ifBlank { null } },
+                )
             }
         }
 
@@ -232,6 +276,7 @@ fun MangaScreen(
                         NuvioPosterCard(
                             title = item.title.userPreferred,
                             imageUrl = item.coverImage.large ?: item.coverImage.extraLarge,
+                            detailLine = item.startDate?.year?.toString(),
                             onClick = { onMangaClick(item) },
                         )
                     }

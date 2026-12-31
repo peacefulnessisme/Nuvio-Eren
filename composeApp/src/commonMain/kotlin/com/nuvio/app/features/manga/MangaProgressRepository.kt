@@ -30,6 +30,8 @@ data class MangaProgressEntry(
     val readChapterKeys: Set<String> = emptySet(),
     val chapterProgress: Map<String, Float> = emptyMap(),
     val dismissedFromContinue: Boolean = false,
+    val lastSourceId: Long? = null,
+    val lastSourceName: String? = null,
 ) {
     val progressFraction: Float
         get() = if (totalPages > 0) {
@@ -90,6 +92,8 @@ object MangaProgressRepository {
         chapterTitle: String?,
         currentPage: Int,
         totalPages: Int,
+        sourceId: Long? = null,
+        sourceName: String? = null,
     ) {
         if (mangaId <= 0) return
         val key = chapterKey(chapterNumber, chapterNumberLabel)
@@ -126,6 +130,8 @@ object MangaProgressRepository {
                     readChapterKeys = readKeys,
                     chapterProgress = progressMap,
                     dismissedFromContinue = false,
+                    lastSourceId = sourceId ?: prev?.lastSourceId,
+                    lastSourceName = sourceName?.takeIf { it.isNotBlank() } ?: prev?.lastSourceName,
                 )
                 )
         }
