@@ -1,0 +1,1469 @@
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaDetails.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaDetails.kt
+index 7d7ccee4..e5fe5a64 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaDetails.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaDetails.kt
+@@ -97,6 +97,7 @@ data class MangaRichMetadata(
+     val ratings: List<MangaExternalRating> = emptyList(),
+     val volumes: List<MangaVolume> = emptyList(),
+     val chapters: List<MangaChapterMeta> = emptyList(),
++    val logoUrl: String? = null,
+ )
+ 
+ @Serializable
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaDetailsScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaDetailsScreen.kt
+index 31f9b884..af339b02 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaDetailsScreen.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaDetailsScreen.kt
+@@ -63,13 +63,13 @@ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import coil3.compose.AsyncImage
+-import com.nuvio.app.core.ui.NuvioBackButton
+ import com.nuvio.app.core.ui.NuvioPosterCard
+ import com.nuvio.app.core.ui.nuvio
+ import com.nuvio.app.features.details.components.ExpandableDescription
+@@ -121,16 +121,20 @@ fun MangaDetailsScreen(
+         return
+     }
+ 
+-    Box(Modifier.fillMaxSize().background(MaterialTheme.nuvio.colors.background)) {
++    Box(Modifier.fillMaxSize().background(MangaGlass.SurfaceDark)) {
+         if (details == null) {
+             Box(Modifier.align(Alignment.Center)) {
+                 if (failed) {
+-                    TextButton(onClick = { retry++ }) { Text("Couldn't load manga. Retry") }
++                    FrostedFilterPill(
++                        label = "Couldn't load manga • Retry",
++                        selected = true,
++                        onClick = { retry++ },
++                    )
+                 } else {
+-                    CircularProgressIndicator()
++                    CircularProgressIndicator(color = Color.White)
+                 }
+             }
+-            NuvioBackButton(
++            FrostedBackButton(
+                 onClick = onBack,
+                 modifier = Modifier
+                     .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+@@ -172,30 +176,24 @@ private fun MangaDetailsContent(
+ 
+     val volumes = remember(richMeta) { richMeta?.volumes.orEmpty() }
+     val allChapters = remember(richMeta) { richMeta?.chapters.orEmpty() }
++    val logoUrl = richMeta?.logoUrl?.takeIf { it.isNotBlank() }
++    var logoLoadError by remember(manga.id, logoUrl) { mutableStateOf(false) }
+ 
+-    var selectedVolumeKey by remember(manga.id) { mutableStateOf<String?>(null) }
+     var chapterQuery by remember(manga.id) { mutableStateOf("") }
+     var descending by remember(manga.id) { mutableStateOf(false) }
+     var showGoToDialog by remember(manga.id) { mutableStateOf(false) }
+     var goToInput by remember(manga.id) { mutableStateOf("") }
+ 
+-    val effectiveVolumeKey = remember(volumes, selectedVolumeKey) {
+-        when {
+-            selectedVolumeKey != null && volumes.any { it.key == selectedVolumeKey } -> selectedVolumeKey
+-            volumes.size > 1 -> volumes.first().key
+-            else -> null
+-        }
+-    }
+-
+-    val filteredChapters = remember(allChapters, effectiveVolumeKey, chapterQuery, descending) {
++    val filteredChapters = remember(allChapters, chapterQuery, descending) {
+         val q = chapterQuery.trim()
+-        val list = allChapters.filter { ch ->
+-            val volOk = effectiveVolumeKey == null || ch.volumeKey == effectiveVolumeKey
+-            val qOk = q.isEmpty() ||
++        val list = if (q.isEmpty()) {
++            allChapters
++        } else {
++            allChapters.filter { ch ->
+                 ch.title.contains(q, ignoreCase = true) ||
+-                ch.numberLabel.contains(q, ignoreCase = true) ||
+-                ch.description.orEmpty().contains(q, ignoreCase = true)
+-            volOk && qOk
++                    ch.numberLabel.contains(q, ignoreCase = true) ||
++                    ch.description.orEmpty().contains(q, ignoreCase = true)
++            }
+         }
+         if (descending) list.reversed() else list
+     }
+@@ -256,13 +254,26 @@ private fun MangaDetailsContent(
+     if (showGoToDialog) {
+         AlertDialog(
+             onDismissRequest = { showGoToDialog = false },
++            containerColor = Color(0xEC121216),
++            titleContentColor = Color.White,
++            textContentColor = Color.White,
+             title = { Text("Go to chapter") },
+             text = {
+                 OutlinedTextField(
+                     value = goToInput,
+                     onValueChange = { goToInput = it },
+                     singleLine = true,
+-                    placeholder = { Text("Chapter number (e.g. 12)") },
++                    shape = RoundedCornerShape(14.dp),
++                    placeholder = { Text("Chapter number (e.g. 12)", color = Color.White.copy(alpha = 0.45f)) },
++                    colors = OutlinedTextFieldDefaults.colors(
++                        focusedBorderColor = Color.White.copy(alpha = 0.65f),
++                        unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
++                        focusedTextColor = Color.White,
++                        unfocusedTextColor = Color.White,
++                        focusedContainerColor = MangaGlass.GlassFill,
++                        unfocusedContainerColor = MangaGlass.GlassFillSubtle,
++                        cursorColor = Color.White,
++                    ),
+                 )
+             },
+             confirmButton = {
+@@ -270,65 +281,79 @@ private fun MangaDetailsContent(
+                     onClick = {
+                         val target = goToInput.trim()
+                         if (target.isNotEmpty()) {
+-                            selectedVolumeKey = null
+                             chapterQuery = target
+                         }
+                         goToInput = ""
+                         showGoToDialog = false
+                     },
+-                ) { Text("Go") }
++                ) { Text("Go", color = Color.White) }
+             },
+             dismissButton = {
+-                TextButton(onClick = { showGoToDialog = false }) { Text("Cancel") }
++                TextButton(onClick = { showGoToDialog = false }) { Text("Cancel", color = Color.White.copy(alpha = 0.72f)) }
+             },
+         )
+     }
+ 
+-    Box(Modifier.fillMaxSize()) {
+-        LazyColumn(
+-            state = listState,
+-            modifier = Modifier.fillMaxSize(),
+-            contentPadding = PaddingValues(bottom = 48.dp),
+-            verticalArrangement = Arrangement.spacedBy(16.dp),
+-        ) {
+-            // Full-bleed hero matching Screenshot 4
+-            item(key = "hero") {
+-                Box(Modifier.fillMaxWidth().height(340.dp)) {
+-                    if (heroImage != null) {
+-                        AsyncImage(
+-                            model = heroImage,
+-                            contentDescription = manga.title.userPreferred,
+-                            modifier = Modifier.fillMaxSize(),
+-                            contentScale = ContentScale.Crop,
+-                        )
+-                    }
+-                    Box(
+-                        Modifier.fillMaxSize().background(
+-                            Brush.verticalGradient(
+-                                colors = listOf(
+-                                    Color.Black.copy(alpha = 0.2f),
+-                                    Color.Transparent,
+-                                    background.copy(alpha = 0.65f),
+-                                    background,
++    MangaGlassBackdropContainer(
++        background = {
++            LazyColumn(
++                state = listState,
++                modifier = Modifier.fillMaxSize().background(background),
++                contentPadding = PaddingValues(bottom = 48.dp),
++                verticalArrangement = Arrangement.spacedBy(16.dp),
++            ) {
++                // Full-bleed hero with official title logo (matching DetailHero)
++                item(key = "hero") {
++                    Box(Modifier.fillMaxWidth().height(340.dp)) {
++                        if (heroImage != null) {
++                            AsyncImage(
++                                model = heroImage,
++                                contentDescription = manga.title.userPreferred,
++                                modifier = Modifier.fillMaxSize(),
++                                contentScale = ContentScale.Crop,
++                            )
++                        }
++                        Box(
++                            Modifier.fillMaxSize().background(
++                                Brush.verticalGradient(
++                                    colors = listOf(
++                                        Color.Black.copy(alpha = 0.2f),
++                                        Color.Transparent,
++                                        background.copy(alpha = 0.65f),
++                                        background,
++                                    ),
+                                 ),
+                             ),
+-                        ),
+-                    )
+-                    Column(
+-                        modifier = Modifier
+-                            .align(Alignment.BottomStart)
+-                            .fillMaxWidth()
+-                            .padding(horizontal = side, vertical = 10.dp),
+-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+-                    ) {
+-                        Text(
+-                            text = manga.title.userPreferred,
+-                            style = MaterialTheme.typography.headlineMedium,
+-                            fontWeight = FontWeight.ExtraBold,
+-                            color = textColor,
+-                            maxLines = 2,
+-                            overflow = TextOverflow.Ellipsis,
+                         )
++                        Column(
++                            modifier = Modifier
++                                .align(Alignment.BottomStart)
++                                .fillMaxWidth()
++                                .padding(horizontal = side, vertical = 10.dp),
++                            verticalArrangement = Arrangement.spacedBy(10.dp),
++                        ) {
++                            if (logoUrl != null && !logoLoadError) {
++                                AsyncImage(
++                                    model = logoUrl,
++                                    contentDescription = manga.title.userPreferred,
++                                    modifier = Modifier
++                                        .fillMaxWidth(0.72f)
++                                        .height(82.dp),
++                                    alignment = Alignment.CenterStart,
++                                    contentScale = ContentScale.Fit,
++                                    onError = { logoLoadError = true },
++                                )
++                            } else {
++                                Text(
++                                    text = manga.title.userPreferred,
++                                    style = MaterialTheme.typography.displaySmall,
++                                    fontFamily = FontFamily.Serif,
++                                    fontWeight = FontWeight.Bold,
++                                    color = textColor,
++                                    maxLines = 2,
++                                    overflow = TextOverflow.Ellipsis,
++                                )
++                            }
+ 
+                         Row(
+                             verticalAlignment = Alignment.CenterVertically,
+@@ -523,87 +548,23 @@ private fun MangaDetailsContent(
+                 }
+             }
+ 
+-            // Volumes poster cards row matching Screenshot 1 "Seasons"
+-            if (volumes.isNotEmpty()) {
+-                item(key = "volumes-header") {
+-                    Row(
+-                        modifier = Modifier.fillMaxWidth().padding(horizontal = side),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                        horizontalArrangement = Arrangement.SpaceBetween,
+-                    ) {
+-                        Text(
+-                            text = "Volumes",
+-                            style = MaterialTheme.typography.titleLarge,
+-                            fontWeight = FontWeight.SemiBold,
+-                            color = textColor,
+-                        )
+-                        if (volumes.size > 1) {
+-                            Surface(
+-                                shape = RoundedCornerShape(50),
+-                                color = Color.Transparent,
+-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+-                                modifier = Modifier.clickable {
+-                                    selectedVolumeKey = if (effectiveVolumeKey == null) volumes.first().key else null
+-                                },
+-                            ) {
+-                                Text(
+-                                    text = if (effectiveVolumeKey == null) "All Volumes" else "Show All",
+-                                    style = MaterialTheme.typography.labelMedium,
+-                                    color = textColor.copy(alpha = 0.85f),
+-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+-                                )
+-                            }
+-                        }
+-                    }
+-                }
+-
+-                item(key = "volumes-row") {
+-                    LazyRow(
+-                        contentPadding = PaddingValues(horizontal = side),
+-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+-                    ) {
+-                        items(volumes, key = { "vol-${it.key}" }) { vol ->
+-                            val selected = effectiveVolumeKey == vol.key
+-                            Column(
+-                                modifier = Modifier
+-                                    .width(104.dp)
+-                                    .clickable { selectedVolumeKey = vol.key },
+-                                horizontalAlignment = Alignment.CenterHorizontally,
+-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+-                            ) {
+-                                Box(
+-                                    modifier = Modifier
+-                                        .fillMaxWidth()
+-                                        .aspectRatio(0.68f)
+-                                        .clip(RoundedCornerShape(10.dp))
+-                                        .border(
+-                                            width = if (selected) 2.dp else 1.dp,
+-                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.14f),
+-                                            shape = RoundedCornerShape(10.dp),
+-                                        ),
+-                                ) {
+-                                    AsyncImage(
+-                                        model = vol.coverUrl ?: cover,
+-                                        contentDescription = vol.label,
+-                                        modifier = Modifier.fillMaxSize(),
+-                                        contentScale = ContentScale.Crop,
+-                                    )
+-                                }
+-                                Text(
+-                                    text = vol.label,
+-                                    style = MaterialTheme.typography.bodySmall,
+-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+-                                    color = if (selected) Color.White else secondaryColor,
+-                                    maxLines = 1,
+-                                    overflow = TextOverflow.Ellipsis,
+-                                )
+-                            }
+-                        }
+-                    }
++            // Chapters header (Volumes carousel and Show All button removed as requested)
++            item(key = "chapters-header") {
++                Row(
++                    modifier = Modifier.fillMaxWidth().padding(horizontal = side),
++                    verticalAlignment = Alignment.CenterVertically,
++                    horizontalArrangement = Arrangement.SpaceBetween,
++                ) {
++                    Text(
++                        text = "Chapters:",
++                        style = MaterialTheme.typography.titleLarge,
++                        fontWeight = FontWeight.SemiBold,
++                        color = textColor,
++                    )
+                 }
+             }
+ 
+-            // Search + Go to + Sort bar matching Screenshot 1
++            // Search + Go to + Sort bar with liquid glass styling
+             item(key = "chapter-controls") {
+                 Column(
+                     modifier = Modifier.fillMaxWidth().padding(horizontal = side),
+@@ -639,38 +600,36 @@ private fun MangaDetailsContent(
+                             },
+                             shape = RoundedCornerShape(14.dp),
+                             colors = OutlinedTextFieldDefaults.colors(
+-                                focusedBorderColor = Color.White.copy(alpha = 0.35f),
+-                                unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
++                                focusedBorderColor = Color.White.copy(alpha = 0.55f),
++                                unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                                 focusedTextColor = Color.White,
+                                 unfocusedTextColor = Color.White,
+-                                focusedContainerColor = Color.White.copy(alpha = 0.06f),
+-                                unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
++                                focusedContainerColor = MangaGlass.GlassFill,
++                                unfocusedContainerColor = MangaGlass.GlassFillSubtle,
++                                cursorColor = Color.White,
+                             ),
+                         )
+-                        Surface(
+-                            shape = RoundedCornerShape(12.dp),
+-                            color = Color.White.copy(alpha = 0.06f),
+-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+-                            modifier = Modifier.height(52.dp).clickable { showGoToDialog = true },
++                        Box(
++                            modifier = Modifier
++                                .height(52.dp)
++                                .frostedGlass(RoundedCornerShape(12.dp), fill = MangaGlass.GlassFillSubtle)
++                                .clickable { showGoToDialog = true }
++                                .padding(horizontal = 14.dp),
++                            contentAlignment = Alignment.Center,
+                         ) {
+-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+-                                Text("Go to", style = MaterialTheme.typography.labelLarge, color = textColor)
+-                            }
++                            Text("Go to", style = MaterialTheme.typography.labelLarge, color = textColor)
+                         }
+-                        Surface(
+-                            shape = RoundedCornerShape(12.dp),
+-                            color = Color.White.copy(alpha = 0.06f),
+-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+-                            modifier = Modifier.height(52.dp).clickable { descending = !descending },
++                        Row(
++                            verticalAlignment = Alignment.CenterVertically,
++                            horizontalArrangement = Arrangement.spacedBy(4.dp),
++                            modifier = Modifier
++                                .height(52.dp)
++                                .frostedGlass(RoundedCornerShape(12.dp), fill = MangaGlass.GlassFillSubtle)
++                                .clickable { descending = !descending }
++                                .padding(horizontal = 12.dp),
+                         ) {
+-                            Row(
+-                                verticalAlignment = Alignment.CenterVertically,
+-                                modifier = Modifier.padding(horizontal = 12.dp),
+-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+-                            ) {
+-                                Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = textColor, modifier = Modifier.size(16.dp))
+-                                Text("Sort", style = MaterialTheme.typography.labelLarge, color = textColor)
+-                            }
++                            Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = textColor, modifier = Modifier.size(16.dp))
++                            Text("Sort", style = MaterialTheme.typography.labelLarge, color = textColor)
+                         }
+                     }
+ 
+@@ -679,7 +638,11 @@ private fun MangaDetailsContent(
+                         horizontalArrangement = Arrangement.SpaceBetween,
+                     ) {
+                         Text(
+-                            text = "${filteredChapters.size} of ${allChapters.size} chapters",
++                            text = if (chapterQuery.isBlank()) {
++                                "${allChapters.size} chapters"
++                            } else {
++                                "${filteredChapters.size} of ${allChapters.size} chapters"
++                            },
+                             style = MaterialTheme.typography.bodySmall,
+                             color = secondaryColor,
+                         )
+@@ -784,40 +747,48 @@ private fun MangaDetailsContent(
+             }
+         }
+ 
+-        // Sticky top bar appearing smoothly on scroll (matching Screenshot 1)
+-        AnimatedVisibility(
+-            visible = showStickyTitle,
+-            enter = fadeIn(),
+-            exit = fadeOut(),
+-            modifier = Modifier.align(Alignment.TopCenter),
+-        ) {
+-            Box(
+-                modifier = Modifier
+-                    .fillMaxWidth()
+-                    .background(background.copy(alpha = 0.94f))
+-                    .padding(top = topPadding)
+-                    .height(56.dp)
+-                    .padding(horizontal = 56.dp),
+-                contentAlignment = Alignment.Center,
++        },
++        overlay = {
++            // Sticky top bar appearing smoothly on scroll with real liquid glass
++            AnimatedVisibility(
++                visible = showStickyTitle,
++                enter = fadeIn(),
++                exit = fadeOut(),
++                modifier = Modifier.align(Alignment.TopCenter),
+             ) {
+-                Text(
+-                    text = manga.title.userPreferred,
+-                    style = MaterialTheme.typography.titleMedium,
+-                    fontWeight = FontWeight.Bold,
+-                    color = textColor,
+-                    maxLines = 1,
+-                    overflow = TextOverflow.Ellipsis,
+-                )
++                Box(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .frostedGlass(
++                            shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
++                            fill = MangaGlass.GlassFillStrong,
++                            strongBorder = false,
++                            blurRadius = 18.dp,
++                        )
++                        .padding(top = topPadding)
++                        .height(56.dp)
++                        .padding(horizontal = 56.dp),
++                    contentAlignment = Alignment.Center,
++                ) {
++                    Text(
++                        text = manga.title.userPreferred,
++                        style = MaterialTheme.typography.titleMedium,
++                        fontWeight = FontWeight.Bold,
++                        color = textColor,
++                        maxLines = 1,
++                        overflow = TextOverflow.Ellipsis,
++                    )
++                }
+             }
+-        }
+ 
+-        FrostedBackButton(
+-            onClick = onBack,
+-            modifier = Modifier
+-                .padding(top = topPadding)
+-                .padding(12.dp),
+-        )
+-    }
++            FrostedBackButton(
++                onClick = onBack,
++                modifier = Modifier
++                    .padding(top = topPadding)
++                    .padding(12.dp),
++            )
++        },
++    )
+ }
+ 
+ @Composable
+@@ -925,29 +896,6 @@ private fun PillRatingLogo(shortLabel: String, bg: Color) {
+     }
+ }
+ 
+-@Composable
+-private fun CircleDetailAction(
+-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+-    label: String,
+-    onClick: () -> Unit,
+-) {
+-    Surface(
+-        shape = CircleShape,
+-        color = Color.White.copy(alpha = 0.08f),
+-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+-        modifier = Modifier.size(46.dp).clickable(onClick = onClick),
+-    ) {
+-        Box(contentAlignment = Alignment.Center) {
+-            Icon(
+-                imageVector = icon,
+-                contentDescription = label,
+-                tint = Color.White,
+-                modifier = Modifier.size(21.dp),
+-            )
+-        }
+-    }
+-}
+-
+ @Composable
+ internal fun MangaChapterCard(
+     chapter: MangaChapterMeta,
+@@ -956,41 +904,57 @@ internal fun MangaChapterCard(
+     modifier: Modifier = Modifier,
+ ) {
+     val shape = RoundedCornerShape(16.dp)
++    val thumbUrl = chapter.thumbnailUrl?.takeIf { it.isNotBlank() } ?: fallbackCover?.takeIf { it.isNotBlank() }
++    val badgeText = listOfNotNull(chapter.volumeLabel, "CH ${chapter.numberLabel}").joinToString(" ")
+     Row(
+         modifier = modifier
+             .fillMaxWidth()
+             .frostedGlass(shape = shape, fill = MangaGlass.GlassFill)
+             .clickable(onClick = onClick)
+-            .padding(horizontal = 14.dp, vertical = 12.dp),
++            .padding(horizontal = 12.dp, vertical = 10.dp),
+         verticalAlignment = Alignment.CenterVertically,
+         horizontalArrangement = Arrangement.spacedBy(12.dp),
+     ) {
+-        // Episode-style chapter number badge (no ugly repeated cover thumbnail)
+-        Surface(
+-            shape = RoundedCornerShape(10.dp),
+-            color = Color.White.copy(alpha = 0.10f),
+-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+-            modifier = Modifier.width(58.dp).height(52.dp),
++        // Episode-style chapter image thumbnail
++        Box(
++            modifier = Modifier
++                .width(108.dp)
++                .height(68.dp)
++                .clip(RoundedCornerShape(10.dp))
++                .background(Color.White.copy(alpha = 0.08f))
++                .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+         ) {
+-            Column(
+-                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+-                verticalArrangement = Arrangement.Center,
+-                horizontalAlignment = Alignment.CenterHorizontally,
+-            ) {
+-                Text(
+-                    text = chapter.volumeLabel ?: "CH",
+-                    fontSize = 10.sp,
+-                    fontWeight = FontWeight.SemiBold,
+-                    color = Color.White.copy(alpha = 0.62f),
+-                    maxLines = 1,
++            if (thumbUrl != null) {
++                AsyncImage(
++                    model = thumbUrl,
++                    contentDescription = chapter.title,
++                    modifier = Modifier.fillMaxSize(),
++                    contentScale = ContentScale.Crop,
+                 )
++            }
++            Box(
++                modifier = Modifier
++                    .fillMaxSize()
++                    .background(
++                        Brush.verticalGradient(
++                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)),
++                        ),
++                    ),
++            )
++            Box(
++                modifier = Modifier
++                    .align(Alignment.BottomStart)
++                    .padding(5.dp)
++                    .clip(RoundedCornerShape(6.dp))
++                    .background(Color.Black.copy(alpha = 0.62f))
++                    .padding(horizontal = 5.dp, vertical = 2.dp),
++            ) {
+                 Text(
+-                    text = chapter.numberLabel,
+-                    style = MaterialTheme.typography.titleSmall,
+-                    fontWeight = FontWeight.ExtraBold,
++                    text = badgeText,
++                    fontSize = 9.sp,
++                    fontWeight = FontWeight.Bold,
+                     color = Color.White,
+                     maxLines = 1,
+-                    overflow = TextOverflow.Ellipsis,
+                 )
+             }
+         }
+@@ -1032,19 +996,18 @@ internal fun MangaChapterCard(
+             }
+         }
+ 
+-        Surface(
+-            shape = CircleShape,
+-            color = Color.White.copy(alpha = 0.10f),
+-            modifier = Modifier.size(34.dp),
++        Box(
++            modifier = Modifier
++                .size(34.dp)
++                .frostedGlass(CircleShape, fill = MangaGlass.GlassFillSubtle, blurRadius = 8.dp),
++            contentAlignment = Alignment.Center,
+         ) {
+-            Box(contentAlignment = Alignment.Center) {
+-                Icon(
+-                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+-                    contentDescription = "Read",
+-                    tint = Color.White.copy(alpha = 0.9f),
+-                    modifier = Modifier.size(16.dp),
+-                )
+-            }
++            Icon(
++                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
++                contentDescription = "Read",
++                tint = Color.White.copy(alpha = 0.92f),
++                modifier = Modifier.size(16.dp),
++            )
+         }
+     }
+ }
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaExtensionsScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaExtensionsScreen.kt
+index 7251ff80..231c9413 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaExtensionsScreen.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaExtensionsScreen.kt
+@@ -113,8 +113,15 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
+                 lastErr = e.message?.take(120) ?: "Couldn't load a repository"
+             }
+         }
+-        extensions = withContext(Dispatchers.Default) {
+-            collected.distinctBy { it.packageName }.sortedBy { it.name.lowercase() }
++        extensions = try {
++            withContext(Dispatchers.Default) {
++                collected.distinctBy { it.packageName }
++                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
++            }
++        } catch (e: CancellationException) {
++            throw e
++        } catch (_: Throwable) {
++            collected.distinctBy { it.packageName }
+         }
+         errorMessage = lastErr
+         loading = false
+@@ -288,16 +295,16 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
+                     )
+                 }
+                 if (languages.isNotEmpty()) {
+-                    item(key = "lang-all") {
++                    item(key = "lang-filter-all") {
+                         FrostedFilterPill(
+                             label = "All",
+                             selected = language == null,
+                             onClick = { language = null },
+                         )
+                     }
+-                    items(languages, key = { "lang-$it" }) { code ->
++                    items(languages, key = { "lang-code-$it" }) { code ->
+                         FrostedFilterPill(
+-                            label = code,
++                            label = if (code.equals("all", ignoreCase = true)) "Multi" else code,
+                             selected = language == code,
+                             onClick = { language = if (language == code) null else code },
+                         )
+@@ -319,8 +326,8 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
+             item(key = "installed-empty", contentType = "empty") {
+                 Surface(
+                     shape = RoundedCornerShape(16.dp),
+-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+-                    modifier = Modifier.fillMaxWidth(),
++                    color = Color.Transparent,
++                    modifier = Modifier.fillMaxWidth().frostedGlass(RoundedCornerShape(16.dp), fill = MangaGlass.GlassFillSubtle),
+                 ) {
+                     Text(
+                         text = if (installed.isEmpty()) "No extensions installed on this device" else "No installed extensions match filters",
+@@ -362,12 +369,12 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
+ 
+                 Surface(
+                     shape = shape,
+-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+-                    modifier = Modifier.fillMaxWidth(),
++                    color = Color.Transparent,
++                    modifier = Modifier.fillMaxWidth().frostedGlass(shape, fill = MangaGlass.GlassFillSubtle),
+                 ) {
+                     Column {
+                         if (!isFirst) {
+-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
++                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                         }
+                         Row(
+                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+@@ -415,7 +422,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
+                                             MangaSources.trust(info.packageName)
+                                             installedReload++
+                                         },
+-                                    ) { Text("Trust") }
++                                    ) { Text("Trust", color = Color.White) }
+                                 }
+                                 TextButton(
+                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+@@ -435,7 +442,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
+                     verticalAlignment = Alignment.CenterVertically,
+                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                 ) {
+-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
++                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                     Text("Loading repositories...", style = MaterialTheme.typography.bodySmall, color = secondaryColor)
+                 }
+             }
+@@ -480,12 +487,12 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
+                 }
+                 Surface(
+                     shape = shape,
+-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+-                    modifier = Modifier.fillMaxWidth(),
++                    color = Color.Transparent,
++                    modifier = Modifier.fillMaxWidth().frostedGlass(shape, fill = MangaGlass.GlassFillSubtle),
+                 ) {
+                     Column {
+                         if (!isFirst) {
+-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
++                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                         }
+                         Row(
+                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+@@ -514,7 +521,7 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
+                                 )
+                             }
+                             TextButton(onClick = { runCatching { uriHandler.openUri(extension.apkUrl) } }) {
+-                                Text("Download")
++                                Text("Download", color = Color.White)
+                             }
+                         }
+                     }
+@@ -523,18 +530,19 @@ fun MangaExtensionsScreen(onBack: () -> Unit) {
+ 
+             if (remainingCount > 0) {
+                 item(key = "load-more", contentType = "action") {
++                    val shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                     Surface(
+-                        shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+-                        modifier = Modifier.fillMaxWidth(),
++                        shape = shape,
++                        color = Color.Transparent,
++                        modifier = Modifier.fillMaxWidth().frostedGlass(shape, fill = MangaGlass.GlassFillSubtle),
+                     ) {
+                         Column {
+-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
++                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                             TextButton(
+                                 onClick = { visibleLimit += PAGE_INCREMENT },
+                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                             ) {
+-                                Text("Show more ($remainingCount remaining)")
++                                Text("Show more ($remainingCount remaining)", color = Color.White)
+                             }
+                         }
+                     }
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaGlassUi.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaGlassUi.kt
+index 7df4f277..e03943bd 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaGlassUi.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaGlassUi.kt
+@@ -19,8 +19,10 @@ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.composed
+ import androidx.compose.ui.draw.blur
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Brush
+@@ -32,17 +34,23 @@ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+ import coil3.compose.AsyncImage
++import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
++import com.nuvio.app.core.ui.glass.ambientLiquidGlass
++import com.nuvio.app.core.ui.glass.nuvioBackdropSource
++import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
+ 
+-/** Shared frosted / liquid glass styling matching the app's reference screenshots. */
++/** Shared liquid glass styling wired into the app's real [ambientLiquidGlass] system. */
+ internal object MangaGlass {
+     val SurfaceDark = Color(0xFF0A0A0D)
+-    val GlassFill = Color(0xB8141418)
+-    val GlassFillStrong = Color(0xD4101014)
+-    val GlassFillSubtle = Color(0x661C1C22)
++    val GlassFill = Color(0x52121216)
++    val GlassFillStrong = Color(0x78101014)
++    val GlassFillSubtle = Color(0x381C1C22)
++    val GlassRim = Color.White.copy(alpha = 0.22f)
++    val GlassRimStrong = Color.White.copy(alpha = 0.34f)
+ 
+     val GlassBorderBrush = Brush.linearGradient(
+         colors = listOf(
+-            Color.White.copy(alpha = 0.28f),
++            Color.White.copy(alpha = 0.26f),
+             Color.White.copy(alpha = 0.08f),
+             Color.White.copy(alpha = 0.18f),
+         ),
+@@ -50,27 +58,70 @@ internal object MangaGlass {
+ 
+     val GlassBorderStrongBrush = Brush.linearGradient(
+         colors = listOf(
+-            Color.White.copy(alpha = 0.42f),
+-            Color.White.copy(alpha = 0.10f),
++            Color.White.copy(alpha = 0.40f),
++            Color.White.copy(alpha = 0.12f),
+             Color.White.copy(alpha = 0.24f),
+         ),
+     )
+ }
+ 
++/**
++ * Applies the app's real liquid glass surface (backdrop blur, vibrancy, lens refraction,
++ * edge highlight) when a [LocalLiquidGlassBackdrop] is present, with a graceful frosted
++ * fallback on older devices or surfaces without a live backdrop.
++ */
+ internal fun Modifier.frostedGlass(
+     shape: Shape,
+     fill: Color = MangaGlass.GlassFill,
+     strongBorder: Boolean = false,
+-): Modifier = this
+-    .clip(shape)
+-    .background(fill, shape)
+-    .border(
+-        width = 1.dp,
+-        brush = if (strongBorder) MangaGlass.GlassBorderStrongBrush else MangaGlass.GlassBorderBrush,
+-        shape = shape,
+-    )
++    blurRadius: Dp = 14.dp,
++): Modifier = composed {
++    val rimBrush = if (strongBorder) MangaGlass.GlassBorderStrongBrush else MangaGlass.GlassBorderBrush
++    clip(shape)
++        .ambientLiquidGlass(
++            shape = shape,
++            tint = fill,
++            fallback = fill.copy(alpha = (fill.alpha + 0.25f).coerceAtMost(0.88f)),
++            blurRadius = blurRadius,
++            refractionHeight = if (strongBorder) 10.dp else 7.dp,
++            refractionAmount = if (strongBorder) 14.dp else 10.dp,
++            withVibrancy = true,
++            withHighlight = true,
++            withShadow = false,
++            backdropOpacity = 0.72f,
++        )
++        .border(
++            width = if (strongBorder) 1.dp else 0.75.dp,
++            brush = rimBrush,
++            shape = shape,
++        )
++}
+ 
+-/** Circular frosted-glass icon button (Back, Settings, Previous, Next, Refresh, Search, etc.). */
++/**
++ * Captures [background] into a [com.nuvio.app.core.ui.glass.NuvioBackdrop] and exposes it to
++ * [overlay] via [LocalLiquidGlassBackdrop] so all floating glass controls refract live content.
++ */
++@Composable
++internal fun MangaGlassBackdropContainer(
++    modifier: Modifier = Modifier,
++    background: @Composable BoxScope.() -> Unit,
++    overlay: @Composable BoxScope.() -> Unit,
++) {
++    val backdrop = rememberNuvioBackdrop()
++    Box(modifier = modifier.fillMaxSize()) {
++        Box(
++            modifier = Modifier
++                .fillMaxSize()
++                .nuvioBackdropSource(backdrop),
++            content = background,
++        )
++        CompositionLocalProvider(LocalLiquidGlassBackdrop provides backdrop) {
++            overlay()
++        }
++    }
++}
++
++/** Circular liquid-glass icon button (Back, Settings, Previous, Next, Refresh, Search, etc.). */
+ @Composable
+ internal fun FrostedCircleButton(
+     icon: ImageVector,
+@@ -92,11 +143,19 @@ internal fun FrostedCircleButton(
+         enabled -> Color.White
+         else -> Color.White.copy(alpha = 0.34f)
+     }
++    val base = modifier.size(size)
+     Box(
+-        modifier = modifier
+-            .size(size)
+-            .frostedGlass(shape = CircleShape, fill = bg, strongBorder = active || enabled)
+-            .clickable(enabled = enabled, onClick = onClick),
++        modifier = if (active) {
++            base
++                .clip(CircleShape)
++                .background(bg, CircleShape)
++                .border(1.dp, MangaGlass.GlassBorderStrongBrush, CircleShape)
++                .clickable(enabled = enabled, onClick = onClick)
++        } else {
++            base
++                .frostedGlass(shape = CircleShape, fill = bg, strongBorder = enabled, blurRadius = 10.dp)
++                .clickable(enabled = enabled, onClick = onClick)
++        },
+         contentAlignment = Alignment.Center,
+     ) {
+         Icon(
+@@ -121,7 +180,7 @@ internal fun FrostedBackButton(
+     size = size,
+ )
+ 
+-/** Translucent pill chip; pure white with black text when selected. */
++/** Translucent liquid-glass pill chip; pure white with black text when selected. */
+ @Composable
+ internal fun FrostedFilterPill(
+     label: String,
+@@ -130,12 +189,16 @@ internal fun FrostedFilterPill(
+     modifier: Modifier = Modifier,
+ ) {
+     val shape = RoundedCornerShape(50)
++    val base = modifier
+     Box(
+-        modifier = modifier
+-            .frostedGlass(
+-                shape = shape,
+-                fill = if (selected) Color.White else MangaGlass.GlassFill,
+-                strongBorder = selected,
++        modifier = (
++            if (selected) {
++                base.clip(shape)
++                    .background(Color.White, shape)
++                    .border(1.dp, MangaGlass.GlassBorderStrongBrush, shape)
++            } else {
++                base.frostedGlass(shape = shape, fill = MangaGlass.GlassFill, strongBorder = false, blurRadius = 10.dp)
++            }
+             )
+             .clickable(onClick = onClick)
+             .padding(horizontal = 16.dp, vertical = 9.dp),
+@@ -151,7 +214,7 @@ internal fun FrostedFilterPill(
+     }
+ }
+ 
+-/** Atmospheric full-screen blurred artwork background matching Details & Sources screenshots. */
++/** Atmospheric full-screen blurred artwork background wired into live [LocalLiquidGlassBackdrop]. */
+ @Composable
+ internal fun AmbientBackdrop(
+     imageUrl: String?,
+@@ -160,32 +223,35 @@ internal fun AmbientBackdrop(
+     topAlpha: Float = 0.55f,
+     content: @Composable BoxScope.() -> Unit,
+ ) {
+-    Box(modifier = modifier.fillMaxSize().background(MangaGlass.SurfaceDark)) {
+-        if (!imageUrl.isNullOrBlank()) {
+-            AsyncImage(
+-                model = imageUrl,
+-                contentDescription = null,
+-                modifier = Modifier.fillMaxSize().blur(blurRadius),
+-                contentScale = ContentScale.Crop,
+-                alpha = 0.55f,
+-            )
+-        }
+-        Box(
+-            Modifier.fillMaxSize().background(
+-                Brush.verticalGradient(
+-                    colors = listOf(
+-                        Color.Black.copy(alpha = 1f - topAlpha),
+-                        Color(0xCC0D0D11),
+-                        Color(0xF008080A),
++    MangaGlassBackdropContainer(
++        modifier = modifier.background(MangaGlass.SurfaceDark),
++        background = {
++            if (!imageUrl.isNullOrBlank()) {
++                AsyncImage(
++                    model = imageUrl,
++                    contentDescription = null,
++                    modifier = Modifier.fillMaxSize().blur(blurRadius),
++                    contentScale = ContentScale.Crop,
++                    alpha = 0.55f,
++                )
++            }
++            Box(
++                Modifier.fillMaxSize().background(
++                    Brush.verticalGradient(
++                        colors = listOf(
++                            Color.Black.copy(alpha = 1f - topAlpha),
++                            Color(0xC20D0D11),
++                            Color(0xE808080A),
++                        ),
+                     ),
+                 ),
+-            ),
+-        )
+-        content()
+-    }
++            )
++        },
++        overlay = content,
++    )
+ }
+ 
+-/** Simple frosted card container matching the rounded glass tiles in screenshots. */
++/** Simple liquid-glass card container matching the app's rounded glass tiles. */
+ @Composable
+ internal fun FrostedCard(
+     modifier: Modifier = Modifier,
+@@ -221,3 +287,4 @@ internal fun FrostedSectionHeader(
+         trailing?.invoke()
+     }
+ }
++
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaMetadataService.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaMetadataService.kt
+index 3613456d..cd1b6fbd 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaMetadataService.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaMetadataService.kt
+@@ -35,6 +35,7 @@ object MangaMetadataService {
+             val malDeferred = async { fetchMalRating(manga.idMal, searchTitle) }
+             val kitsuDeferred = async { fetchKitsuRating(searchTitle) }
+             val muDeferred = async { fetchMangaUpdatesRating(searchTitle) }
++            val logoDeferred = async { fetchLogoUrl(manga, searchTitle) }
+             val mdDeferred = async { fetchMangaDex(manga, searchTitle, fallbackCover) }
+ 
+             val md = mdDeferred.await()
+@@ -73,6 +74,7 @@ object MangaMetadataService {
+                 ratings = ratings,
+                 volumes = volumes,
+                 chapters = chapters,
++                logoUrl = logoDeferred.await(),
+             )
+         }
+ 
+@@ -82,6 +84,36 @@ object MangaMetadataService {
+         return result
+     }
+ 
++    /**
++     * Fetches the official transparent title logo via Cinemeta/Metahub (same CDN used by
++     * the app's movie/series detail hero) when a close title match exists.
++     */
++    private suspend fun fetchLogoUrl(manga: MangaDetails, title: String): String? = safeFetch {
++        if (title.isBlank()) return@safeFetch null
++        val candidates = listOfNotNull(
++            manga.title.english?.takeIf { it.isNotBlank() },
++            manga.title.userPreferred.takeIf { it.isNotBlank() },
++            manga.title.romaji?.takeIf { it.isNotBlank() },
++        ).distinct()
++        val expected = candidates.map(::normalize).filter { it.isNotBlank() }.toSet()
++
++        val url = "https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeQuery(title)}.json"
++        val root = json.parseToJsonElement(httpGetText(url)) as? JsonObject ?: return@safeFetch null
++        val metas = (root["metas"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
++        if (metas.isEmpty()) return@safeFetch null
++
++        val match = metas.firstOrNull { meta ->
++            val name = meta.text("name")?.let(::normalize).orEmpty()
++            name.isNotBlank() && name in expected
++        } ?: metas.firstOrNull { meta ->
++            val name = meta.text("name")?.let(::normalize).orEmpty()
++            name.isNotBlank() && expected.any { name.startsWith(it) || it.startsWith(name) }
++        } ?: return@safeFetch null
++
++        val imdbId = match.text("id")?.takeIf { it.startsWith("tt") } ?: return@safeFetch null
++        "https://images.metahub.space/logo/medium/$imdbId/img"
++    }
++
+     private suspend fun fetchMalRating(idMal: Int?, title: String): MangaExternalRating? = safeFetch {
+         val url = if (idMal != null && idMal > 0) {
+             "https://api.jikan.moe/v4/manga/$idMal"
+@@ -134,7 +166,7 @@ object MangaMetadataService {
+         manga: MangaDetails,
+         title: String,
+         fallbackCover: String?,
+-    ): MangaDexResult? = safeFetch {
++    ): MangaDexResult? = safeFetch(timeoutMs = 20_000L) {
+         if (title.isBlank()) return@safeFetch null
+         val searchUrl = "https://api.mangadex.org/manga?title=${encodeQuery(title)}&limit=5&includes[]=cover_art"
+         val searchRoot = json.parseToJsonElement(httpGetText(searchUrl)) as? JsonObject ?: return@safeFetch null
+@@ -175,71 +207,43 @@ object MangaMetadataService {
+                 }
+             }
+             val coversDef = async {
+-                safeFetch {
+-                    val root = json.parseToJsonElement(
+-                        httpGetText("https://api.mangadex.org/cover?manga[]=$mdId&limit=100&order[volume]=asc"),
+-                    ) as? JsonObject ?: return@safeFetch emptyList()
+-                    val data = (root["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+-                    data.mapNotNull { item ->
+-                        val cAttrs = item["attributes"] as? JsonObject ?: return@mapNotNull null
+-                        val fileName = cAttrs.text("fileName") ?: return@mapNotNull null
+-                        val volStr = cAttrs.text("volume")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+-                        val volNum = volStr.toDoubleOrNull()
+-                        MangaVolume(
+-                            key = volStr,
+-                            label = "Volume $volStr",
+-                            volumeNumber = volNum,
+-                            coverUrl = "https://uploads.mangadex.org/covers/$mdId/$fileName.256.jpg",
+-                        )
+-                    }.distinctBy { it.key }
++                safeFetch(timeoutMs = 15_000L) {
++                    val allCovers = mutableListOf<MangaVolume>()
++                    var offset = 0
++                    val limit = 100
++                    while (offset < 500) {
++                        val root = json.parseToJsonElement(
++                            httpGetText(
++                                "https://api.mangadex.org/cover?manga[]=$mdId&limit=$limit&offset=$offset&order[volume]=asc",
++                            ),
++                        ) as? JsonObject ?: break
++                        val data = (root["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
++                        if (data.isEmpty()) break
++                        data.forEach { item ->
++                            val cAttrs = item["attributes"] as? JsonObject ?: return@forEach
++                            val fileName = cAttrs.text("fileName") ?: return@forEach
++                            val volStr = cAttrs.text("volume")?.takeIf { it.isNotBlank() } ?: return@forEach
++                            val volNum = volStr.toDoubleOrNull()
++                            allCovers += MangaVolume(
++                                key = volStr,
++                                label = "Volume $volStr",
++                                volumeNumber = volNum,
++                                coverUrl = "https://uploads.mangadex.org/covers/$mdId/$fileName.256.jpg",
++                            )
++                        }
++                        val total = root.double("total")?.toInt() ?: break
++                        offset += data.size
++                        if (offset >= total) break
++                    }
++                    allCovers.distinctBy { it.key }
+                         .sortedBy { it.volumeNumber ?: Double.MAX_VALUE }
+                 }
+             }
+             val chaptersDef = async {
+-                safeFetch {
+-                    val url = "https://api.mangadex.org/manga/$mdId/feed" +
+-                        "?translatedLanguage[]=en&order[chapter]=asc&limit=500" +
+-                        "&contentRating[]=safe&contentRating[]=suggestive&includes[]=scanlation_group"
+-                    val root = json.parseToJsonElement(httpGetText(url)) as? JsonObject ?: return@safeFetch emptyList()
+-                    val data = (root["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+-                    val grouped = linkedMapOf<String, MangaChapterMeta>()
+-                    data.forEach { item ->
+-                        val cAttrs = item["attributes"] as? JsonObject ?: return@forEach
+-                        val id = item.text("id") ?: return@forEach
+-                        val chStr = cAttrs.text("chapter")?.takeIf { it.isNotBlank() } ?: return@forEach
+-                        val chNum = chStr.toDoubleOrNull()
+-                        val volStr = cAttrs.text("volume")?.takeIf { it.isNotBlank() }
+-                        val rawTitle = cAttrs.text("title")?.trim().orEmpty()
+-                        val dateStr = cAttrs.text("publishAt")?.take(10)?.takeIf { it.isNotBlank() }
+-                        val pages = cAttrs.text("pages")?.toIntOrNull()
+-                        val groupName = (item["relationships"] as? JsonArray)
+-                            ?.filterIsInstance<JsonObject>()
+-                            ?.firstOrNull { it.text("type") == "scanlation_group" }
+-                            ?.let { (it["attributes"] as? JsonObject)?.text("name") }
+-                        val volKey = volStr ?: "all"
+-                        val displayTitle = rawTitle.ifBlank { "Chapter $chStr" }
+-                        val descParts = buildList {
+-                            if (!groupName.isNullOrBlank()) add(groupName)
+-                            if (pages != null && pages > 0) add("$pages pages")
+-                            if (rawTitle.isBlank() && !seriesDesc.isNullOrBlank()) add(seriesDesc)
+-                        }
+-                        val meta = MangaChapterMeta(
+-                            id = id,
+-                            number = chNum,
+-                            numberLabel = chStr,
+-                            volumeKey = volKey,
+-                            volumeLabel = volStr?.let { "V$it" },
+-                            title = displayTitle,
+-                            releaseDate = dateStr,
+-                            description = descParts.joinToString("  •  ").takeIf { it.isNotBlank() },
+-                            thumbnailUrl = null,
+-                        )
+-                        val existing = grouped[chStr]
+-                        if (existing == null || (existing.title.startsWith("Chapter ") && rawTitle.isNotBlank())) {
+-                            grouped[chStr] = meta
+-                        }
+-                    }
+-                    grouped.values.sortedBy { it.number ?: Double.MAX_VALUE }
++                safeFetch(timeoutMs = 18_000L) {
++                    // Paginate through all English chapters first; if none exist, fall back to any language.
++                    val english = fetchMangaDexFeed(mdId, seriesDesc, englishOnly = true)
++                    if (english.isNotEmpty()) english else fetchMangaDexFeed(mdId, seriesDesc, englishOnly = false)
+                 }
+             }
+ 
+@@ -271,8 +275,72 @@ object MangaMetadataService {
+         }
+     }
+ 
++    private suspend fun fetchMangaDexFeed(
++        mdId: String,
++        seriesDesc: String?,
++        englishOnly: Boolean,
++    ): List<MangaChapterMeta> {
++        val grouped = linkedMapOf<String, MangaChapterMeta>()
++        val langParam = if (englishOnly) "&translatedLanguage[]=en" else ""
++        val limit = 500
++        var offset = 0
++        val maxEntries = 5_000
++
++        while (offset < maxEntries) {
++            val url = "https://api.mangadex.org/manga/$mdId/feed" +
++                "?order[chapter]=asc&limit=$limit&offset=$offset$langParam" +
++                "&contentRating[]=safe&contentRating[]=suggestive&includes[]=scanlation_group"
++            val root = json.parseToJsonElement(httpGetText(url)) as? JsonObject ?: break
++            val data = (root["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
++            if (data.isEmpty()) break
++
++            data.forEach { item ->
++                val cAttrs = item["attributes"] as? JsonObject ?: return@forEach
++                val id = item.text("id") ?: return@forEach
++                val chStr = cAttrs.text("chapter")?.takeIf { it.isNotBlank() } ?: return@forEach
++                val chNum = chStr.toDoubleOrNull()
++                val volStr = cAttrs.text("volume")?.takeIf { it.isNotBlank() }
++                val rawTitle = cAttrs.text("title")?.trim().orEmpty()
++                val dateStr = cAttrs.text("publishAt")?.take(10)?.takeIf { it.isNotBlank() }
++                val pages = cAttrs.text("pages")?.toIntOrNull()
++                val groupName = (item["relationships"] as? JsonArray)
++                    ?.filterIsInstance<JsonObject>()
++                    ?.firstOrNull { it.text("type") == "scanlation_group" }
++                    ?.let { (it["attributes"] as? JsonObject)?.text("name") }
++                val volKey = volStr ?: "all"
++                val displayTitle = rawTitle.ifBlank { "Chapter $chStr" }
++                val descParts = buildList {
++                    if (!groupName.isNullOrBlank()) add(groupName)
++                    if (pages != null && pages > 0) add("$pages pages")
++                    if (rawTitle.isBlank() && !seriesDesc.isNullOrBlank()) add(seriesDesc)
++                }
++                val meta = MangaChapterMeta(
++                    id = id,
++                    number = chNum,
++                    numberLabel = chStr,
++                    volumeKey = volKey,
++                    volumeLabel = volStr?.let { "V$it" },
++                    title = displayTitle,
++                    releaseDate = dateStr,
++                    description = descParts.joinToString("  •  ").takeIf { it.isNotBlank() },
++                    thumbnailUrl = null,
++                )
++                val existing = grouped[chStr]
++                if (existing == null || (existing.title.startsWith("Chapter ") && rawTitle.isNotBlank())) {
++                    grouped[chStr] = meta
++                }
++            }
++
++            val total = root.double("total")?.toInt() ?: break
++            offset += data.size
++            if (offset >= total) break
++        }
++
++        return grouped.values.sortedBy { it.number ?: Double.MAX_VALUE }
++    }
++
+     private fun buildFallbackVolumes(manga: MangaDetails, fallbackCover: String?): List<MangaVolume> {
+-        val count = (manga.volumes ?: 0).coerceIn(0, 40)
++        val count = (manga.volumes ?: 0).coerceIn(0, 200)
+         if (count <= 1) {
+             return listOf(MangaVolume(key = "all", label = "Chapters", volumeNumber = 1.0, coverUrl = fallbackCover))
+         }
+@@ -291,7 +359,8 @@ object MangaMetadataService {
+         volumes: List<MangaVolume>,
+         fallbackCover: String?,
+     ): List<MangaChapterMeta> {
+-        val total = (manga.chapters ?: if (volumes.size > 1) volumes.size * 6 else 12).coerceIn(1, 200)
++        val estimated = if (volumes.size > 1) volumes.size * 10 else 12
++        val total = (manga.chapters ?: estimated).coerceIn(1, 2_500)
+         val perVol = if (volumes.size > 1) (total + volumes.size - 1) / volumes.size else total
+         val shortDesc = manga.description?.let(::cleanMarkdown)?.take(180)
+         return (1..total).map { num ->
+@@ -311,8 +380,8 @@ object MangaMetadataService {
+         }
+     }
+ 
+-    private suspend fun <T> safeFetch(block: suspend () -> T?): T? = try {
+-        withTimeoutOrNull(5_000L) { block() }
++    private suspend fun <T> safeFetch(timeoutMs: Long = 6_000L, block: suspend () -> T?): T? = try {
++        withTimeoutOrNull(timeoutMs) { block() }
+     } catch (e: CancellationException) {
+         throw e
+     } catch (_: Exception) {
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaReader.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaReader.kt
+index ceab686e..a6f33c8e 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaReader.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaReader.kt
+@@ -162,9 +162,11 @@ private fun ChapterReader(
+     }
+ 
+     val background = listOf(Color.Black, Color.DarkGray, Color.White)[settings.background.coerceIn(0, 2)]
+-    Box(Modifier.fillMaxSize().background(background)) {
+-        val message = error
+-        if (message != null) {
++    MangaGlassBackdropContainer(
++        modifier = Modifier.background(background),
++        background = {
++            val message = error
++            if (message != null) {
+             FrostedFilterPill(
+                 label = "$message • Retry",
+                 selected = true,
+@@ -312,6 +314,8 @@ private fun ChapterReader(
+                     .background(Color.Black.copy(alpha = (settings.brightnessDim / 100f).coerceIn(0f, 0.7f))),
+             )
+         }
++        },
++        overlay = {
+ 
+         // Floating top frosted glass controls (separated circles + pill — NO solid glued black bar)
+         AnimatedVisibility(
+@@ -458,7 +462,7 @@ private fun ChapterReader(
+                 modifier = Modifier
+                     .align(Alignment.BottomCenter)
+                     .padding(bottom = bottomInset + 12.dp)
+-                    .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFill)
++                    .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFill, blurRadius = 12.dp)
+                     .padding(horizontal = 14.dp, vertical = 5.dp),
+             ) {
+                 Text(
+@@ -469,7 +473,8 @@ private fun ChapterReader(
+                 )
+             }
+         }
+-    }
++        },
++    )
+ 
+     if (options) {
+         Dialog(
+@@ -478,11 +483,16 @@ private fun ChapterReader(
+         ) {
+             Surface(
+                 shape = RoundedCornerShape(28.dp),
+-                color = Color(0xEC121216),
++                color = Color.Transparent,
+                 modifier = Modifier
+                     .fillMaxWidth(0.94f)
+                     .fillMaxHeight(0.84f)
+-                    .frostedGlass(RoundedCornerShape(28.dp), fill = Color(0xEC121216), strongBorder = true),
++                    .frostedGlass(
++                        RoundedCornerShape(28.dp),
++                        fill = MangaGlass.GlassFillStrong,
++                        strongBorder = true,
++                        blurRadius = 22.dp,
++                    ),
+             ) {
+                 Column {
+                     Row(
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaSourcesScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaSourcesScreen.kt
+index 3c68a0a2..1a8692d8 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaSourcesScreen.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/manga/MangaSourcesScreen.kt
+@@ -147,11 +147,12 @@ fun MangaSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
+     NuvioScreen(modifier = modifier) {
+         item(key = "header") {
+             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+-                NuvioBackButton(onClick = goBack)
++                FrostedBackButton(onClick = goBack, size = 42.dp)
+                 Text(
+                     source?.name ?: "Sources",
+                     style = MaterialTheme.typography.titleLarge,
+-                    color = textColor,
++                    fontWeight = FontWeight.Bold,
++                    color = Color.White,
+                 )
+             }
+         }
+@@ -162,11 +163,24 @@ fun MangaSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
+                     onValueChange = { query = it },
+                     modifier = Modifier.fillMaxWidth(),
+                     singleLine = true,
+-                    placeholder = { Text("Search this source") },
++                    shape = RoundedCornerShape(16.dp),
++                    placeholder = { Text("Search this source", color = Color.White.copy(alpha = 0.45f)) },
++                    leadingIcon = {
++                        Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.60f))
++                    },
++                    colors = OutlinedTextFieldDefaults.colors(
++                        focusedBorderColor = Color.White.copy(alpha = 0.68f),
++                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
++                        focusedTextColor = Color.White,
++                        unfocusedTextColor = Color.White,
++                        focusedContainerColor = MangaGlass.GlassFill,
++                        unfocusedContainerColor = MangaGlass.GlassFillSubtle,
++                        cursorColor = Color.White,
++                    ),
+                 )
+             }
+         }
+-        if (loading) item(key = "loading") { CircularProgressIndicator() }
++        if (loading) item(key = "loading") { CircularProgressIndicator(color = Color.White) }
+         error?.let { message -> item(key = "error") { Text(message, color = MaterialTheme.colorScheme.error) } }
+ 
+         when {
+@@ -375,28 +389,26 @@ private fun SourceMangaDetailsContent(
+                             },
+                             shape = RoundedCornerShape(14.dp),
+                             colors = OutlinedTextFieldDefaults.colors(
+-                                focusedBorderColor = Color.White.copy(alpha = 0.35f),
+-                                unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
++                                focusedBorderColor = Color.White.copy(alpha = 0.55f),
++                                unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                                 focusedTextColor = Color.White,
+                                 unfocusedTextColor = Color.White,
+-                                focusedContainerColor = Color.White.copy(alpha = 0.06f),
+-                                unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
++                                focusedContainerColor = MangaGlass.GlassFill,
++                                unfocusedContainerColor = MangaGlass.GlassFillSubtle,
++                                cursorColor = Color.White,
+                             ),
+                         )
+-                        Surface(
+-                            shape = RoundedCornerShape(12.dp),
+-                            color = Color.White.copy(alpha = 0.06f),
+-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+-                            modifier = Modifier.height(52.dp).clickable(onClick = onToggleSort),
++                        Row(
++                            verticalAlignment = Alignment.CenterVertically,
++                            horizontalArrangement = Arrangement.spacedBy(4.dp),
++                            modifier = Modifier
++                                .height(52.dp)
++                                .frostedGlass(RoundedCornerShape(12.dp), fill = MangaGlass.GlassFillSubtle)
++                                .clickable(onClick = onToggleSort)
++                                .padding(horizontal = 12.dp),
+                         ) {
+-                            Row(
+-                                verticalAlignment = Alignment.CenterVertically,
+-                                modifier = Modifier.padding(horizontal = 12.dp),
+-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+-                            ) {
+-                                Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+-                                Text("Sort", style = MaterialTheme.typography.labelLarge, color = Color.White)
+-                            }
++                            Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
++                            Text("Sort", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                         }
+                     }
+                 }
+@@ -440,7 +452,7 @@ private fun SourceMangaDetailsContent(
+             }
+         }
+ 
+-        NuvioBackButton(
++        FrostedBackButton(
+             onClick = onBack,
+             modifier = Modifier
+                 .padding(top = topPadding)

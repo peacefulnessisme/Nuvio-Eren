@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import com.nuvio.app.features.manga.Manga
+import com.nuvio.app.features.manga.MangaScreen
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.core.ui.background.OpaqueAppSurfaces
 import androidx.compose.animation.AnimatedVisibility
@@ -101,6 +103,9 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.app_brand_name
 import nuvio.composeapp.generated.resources.compose_nav_home
 import nuvio.composeapp.generated.resources.compose_nav_library
+import nuvio.composeapp.generated.resources.sidebar_manga
+import nuvio.composeapp.generated.resources.compose_nav_manga
+import nuvio.composeapp.generated.resources.compose_nav_live_tv
 import nuvio.composeapp.generated.resources.compose_nav_profile
 import nuvio.composeapp.generated.resources.compose_nav_search
 import nuvio.composeapp.generated.resources.sidebar_library
@@ -151,6 +156,8 @@ internal data class AppTabRequests(
 internal data class AppTabActions(
     val onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     val onPosterClick: ((MetaPreview) -> Unit)? = null,
+    val onMangaClick: (Manga) -> Unit = {},
+    val onMangaExtensionsClick: () -> Unit = {},
     val onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     val onLibraryPosterClick: ((LibraryItem) -> Unit)? = null,
     val onLibraryCalendarEpisodeClick: ((LibraryItem, Int?, Int?) -> Unit)? = null,
@@ -247,6 +254,14 @@ internal fun AppTabHost(
                 )
             }
 
+            AppScreenTab.Manga -> {
+                MangaScreen(
+                    modifier = Modifier.fillMaxSize(),
+                    onMangaClick = actions.onMangaClick,
+                    onExtensionsClick = actions.onMangaExtensionsClick,
+                )
+            }
+
             AppScreenTab.Library -> {
                 LibraryScreen(
                     modifier = Modifier.fillMaxSize(),
@@ -305,6 +320,7 @@ internal fun AppTabHost(
                     onTestUpdateBannerClick = actions.onTestUpdateBannerClick,
                     onCollectionsClick = actions.onCollectionsSettingsClick,
                     onWatchPartyClick = actions.onWatchPartySettingsClick,
+                    onMangaExtensionsClick = actions.onMangaExtensionsClick,
                 )
             }
         }
@@ -368,6 +384,23 @@ internal fun TabletFloatingTopBar(
                             contentDescription = stringResource(Res.string.compose_nav_search),
                             modifier = Modifier.size(NuvioTokens.Space.s18),
                             tint = if (selectedTab == AppScreenTab.Search) {
+                                tokens.colors.textPrimary
+                            } else {
+                                tokens.colors.textMuted
+                            },
+                        )
+                    },
+                )
+                TabletTopPillItem(
+                    label = stringResource(Res.string.compose_nav_manga),
+                    selected = selectedTab == AppScreenTab.Manga,
+                    onClick = { onTabSelected(AppScreenTab.Manga) },
+                    icon = {
+                        Icon(
+                            painter = painterResource(Res.drawable.sidebar_manga),
+                            contentDescription = stringResource(Res.string.compose_nav_manga),
+                            modifier = Modifier.size(NuvioTokens.Space.s18),
+                            tint = if (selectedTab == AppScreenTab.Manga) {
                                 tokens.colors.textPrimary
                             } else {
                                 tokens.colors.textMuted

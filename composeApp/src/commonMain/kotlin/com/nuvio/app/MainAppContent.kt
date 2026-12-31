@@ -63,6 +63,9 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.manga.MangaDetailsScreen
+import com.nuvio.app.features.manga.MangaExtensionsScreen
+import com.nuvio.app.features.manga.MangaProgressRepository
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.posterNavigationEntry
 import com.nuvio.app.core.auth.AuthRepository
@@ -527,6 +530,7 @@ internal fun MainAppContent(
                 searchFocusRequestCount++
                 searchScrollToTopRequests.tryEmit(Unit)
             }
+            AppScreenTab.Manga -> Unit
             AppScreenTab.Library -> libraryScrollToTopRequests.tryEmit(Unit)
             AppScreenTab.LiveTv -> liveTvScrollToTopRequests.tryEmit(Unit)
             AppScreenTab.Settings -> settingsRootActionRequests.tryEmit(Unit)
@@ -1465,21 +1469,31 @@ internal fun MainAppContent(
         }
 
         fun canPlayContinueWatching(item: ContinueWatchingItem): Boolean =
-            item.isCloudLibraryContinueWatchingItem() || playbackAvailability.canPlay(
-                type = item.parentMetaType,
-                videoId = item.videoId,
-                parentMetaId = item.parentMetaId,
-                seasonNumber = item.seasonNumber,
-                episodeNumber = item.episodeNumber,
-            )
+            MangaProgressRepository.isMangaItem(item) ||
+                item.isCloudLibraryContinueWatchingItem() || playbackAvailability.canPlay(
+                    type = item.parentMetaType,
+                    videoId = item.videoId,
+                    parentMetaId = item.parentMetaId,
+                    seasonNumber = item.seasonNumber,
+                    episodeNumber = item.episodeNumber,
+                )
 
         fun canSelectContinueWatchingStreams(item: ContinueWatchingItem): Boolean =
-            !item.isCloudLibraryContinueWatchingItem() &&
+            !MangaProgressRepository.isMangaItem(item) &&
+                !item.isCloudLibraryContinueWatchingItem() &&
                 playbackAvailability.canStream(item.parentMetaType, item.videoId)
 
         val openContinueWatching: (ContinueWatchingItem, Boolean, Boolean) -> Unit = { item, manualSelection, startFromBeginning ->
             resumePromptItem = null
-            if (item.isCloudLibraryContinueWatchingItem()) {
+            val mangaId = MangaProgressRepository.mangaIdFromItem(item)
+            if (mangaId != null) {
+                if (startFromBeginning) {
+                    MangaProgressRepository.resetCurrentChapterProgress(mangaId)
+                }
+                navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title)) {
+                    launchSingleTop = true
+                }
+            } else if (item.isCloudLibraryContinueWatchingItem()) {
                 coroutineScope.launch {
                     when (
                         val lookup = CloudLibraryRepository.findPlaybackTargetForProgressResult(
@@ -1543,7 +1557,12 @@ internal fun MainAppContent(
         }
 
         val onContinueWatchingClick: (ContinueWatchingItem) -> Unit = { item ->
-            if (
+            val mangaId = MangaProgressRepository.mangaIdFromItem(item)
+            if (mangaId != null) {
+                navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title)) {
+                    launchSingleTop = true
+                }
+            } else if (
                 !item.isCloudLibraryContinueWatchingItem() &&
                 continueWatchingPreferencesUiState.clickAction.opensDetails(item)
             ) {
@@ -1562,67 +1581,71 @@ internal fun MainAppContent(
         }
 
         val onContinueWatchingRemove: (ContinueWatchingItem) -> Unit = { item ->
-            val isPinned = continueWatchingPreferencesUiState.pinnedItems.any {
-                continueWatchingItemKey(it) == continueWatchingItemKey(item)
-            }
-            if (!isPinned) continueWatchingDisintegrationRequests.arm(continueWatchingItemKey(item))
-            // A card of a run the account is in is dropped by closing the session: that takes it out
-            // of the row on every device and keeps the watch history, which a local key cannot do.
-            // Only the run's own card ends the run on the account. The row places cards with the
-            // optimistic runs too, so the card is matched against the same list.
-            val accountRuns = SimklSyncRepository.state.value.snapshot.rewatchRuns
-            val run = if (
-                item.isNextUp &&
-                isRewatchRunCard(
-                    runs = ContinueWatchingRewatchMarks.rowRuns(accountRuns),
-                    contentId = item.parentMetaId,
-                    seedSeason = item.nextUpSeedSeasonNumber,
-                    seedEpisode = item.nextUpSeedEpisodeNumber,
-                )
-            ) {
-                accountRuns.firstOrNull { run -> run.matches(item.parentMetaId) }
+            continueWatchingDisintegrationRequests.arm(continueWatchingItemKey(item))
+            val mangaId = MangaProgressRepository.mangaIdFromItem(item)
+            if (mangaId != null) {
+                MangaProgressRepository.dismissFromContinue(mangaId)
             } else {
-                null
-            }
-            if (run != null) {
-                val closeProfileId = ProfileRepository.activeProfileId
-                coroutineScope.launch {
-                    val snapshot = SimklSyncRepository.state.value.snapshot
-                    val media = snapshot.mediaReference(
-                        contentId = run.contentId,
-                        contentType = "series",
+                // A card of a run the account is in is dropped by closing the session: that takes it out
+                // of the row on every device and keeps the watch history, which a local key cannot do.
+                // Only the run's own card ends the run on the account. The row places cards with the
+                // optimistic runs too, so the card is matched against the same list.
+                val accountRuns = SimklSyncRepository.state.value.snapshot.rewatchRuns
+                val run = if (
+                    item.isNextUp &&
+                    isRewatchRunCard(
+                        runs = ContinueWatchingRewatchMarks.rowRuns(accountRuns),
+                        contentId = item.parentMetaId,
+                        seedSeason = item.nextUpSeedSeasonNumber,
+                        seedEpisode = item.nextUpSeedEpisodeNumber,
                     )
-                    if (!SimklMutationRepository.closeRunningRewatchSession(media)) return@launch
-                    // A close is not a dismissal: a later run of the same title must be able to show up
-                    // again. So every dismissal saved under any id form of the run goes, the card's
-                    // own one included, and only for the profile that asked for the close.
-                    if (ProfileRepository.activeProfileId != closeProfileId) return@launch
-                    (run.matchKeys + item.parentMetaId)
-                        .map(String::trim)
-                        .filter(String::isNotEmpty)
-                        .distinct()
-                        .forEach(ContinueWatchingPreferencesRepository::removeDismissedNextUpKeysForContent)
+                ) {
+                    accountRuns.firstOrNull { run -> run.matches(item.parentMetaId) }
+                } else {
+                    null
                 }
-            } else if (item.isNextUp) {
-                ContinueWatchingPreferencesRepository.addDismissedNextUpKey(
-                    nextUpDismissKey(
-                        item.parentMetaId,
-                        item.nextUpSeedSeasonNumber,
-                        item.nextUpSeedEpisodeNumber,
-                    ),
-                )
-            } else {
-                WatchProgressRepository.removeProgress(contentId = item.parentMetaId)
+                if (run != null) {
+                    val closeProfileId = ProfileRepository.activeProfileId
+                    coroutineScope.launch {
+                        val snapshot = SimklSyncRepository.state.value.snapshot
+                        val media = snapshot.mediaReference(
+                            contentId = run.contentId,
+                            contentType = "series",
+                        )
+                        if (!SimklMutationRepository.closeRunningRewatchSession(media)) return@launch
+                        // A close is not a dismissal: a later run of the same title must be able to show up
+                        // again. So every dismissal saved under any id form of the run goes, the card's
+                        // own one included, and only for the profile that asked for the close.
+                        if (ProfileRepository.activeProfileId != closeProfileId) return@launch
+                        (run.matchKeys + item.parentMetaId)
+                            .map(String::trim)
+                            .filter(String::isNotEmpty)
+                            .distinct()
+                            .forEach(ContinueWatchingPreferencesRepository::removeDismissedNextUpKeysForContent)
+                    }
+                } else if (item.isNextUp) {
+                    ContinueWatchingPreferencesRepository.addDismissedNextUpKey(
+                        nextUpDismissKey(
+                            item.parentMetaId,
+                            item.nextUpSeedSeasonNumber,
+                            item.nextUpSeedEpisodeNumber,
+                        ),
+                    )
+                } else {
+                    WatchProgressRepository.removeProgress(contentId = item.parentMetaId)
+                }
             }
         }
 
         val onContinueWatchingMarkWatched: (ContinueWatchingItem) -> Unit = { item ->
-            val isPinned = continueWatchingPreferencesUiState.pinnedItems.any {
-                continueWatchingItemKey(it) == continueWatchingItemKey(item)
+            continueWatchingDisintegrationRequests.arm(continueWatchingItemKey(item))
+            val mangaId = MangaProgressRepository.mangaIdFromItem(item)
+            if (mangaId != null) {
+                MangaProgressRepository.markCurrentChapterRead(mangaId)
+            } else {
+                ContinueWatchingRewatchMarks.recordMark(item)
+                WatchingActions.markContinueWatchingWatched(item)
             }
-            if (!isPinned) continueWatchingDisintegrationRequests.arm(continueWatchingItemKey(item))
-            ContinueWatchingRewatchMarks.recordMark(item)
-            WatchingActions.markContinueWatchingWatched(item)
         }
 
         val onContinueWatchingLongPress: (ContinueWatchingItem) -> Unit = { item ->
@@ -1847,6 +1870,14 @@ internal fun MainAppContent(
                             AppTabActions(
                                 onCatalogClick = onCatalogClick,
                                 onPosterClick = navController::openPreview,
+                                onMangaClick = { manga ->
+                                    navController.navigate(
+                                        MangaDetailRoute(mangaId = manga.id, title = manga.title.userPreferred),
+                                    ) { launchSingleTop = true }
+                                },
+                                onMangaExtensionsClick = {
+                                    navController.navigate(MangaExtensionsRoute()) { launchSingleTop = true }
+                                },
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
                                 },
@@ -2249,6 +2280,23 @@ internal fun MainAppContent(
                         navController = navController,
                     )
                 }
+                entry<MangaExtensionsRoute> { route ->
+                    MangaExtensionsScreen(onBack = rememberGuardedPopBackStack(navController, route))
+                }
+                entry<MangaDetailRoute> { route ->
+                    MangaDetailsScreen(
+                        mangaId = route.mangaId,
+                        onBack = rememberGuardedPopBackStack(navController, route),
+                        onMangaClick = { manga ->
+                            navController.navigate(
+                                MangaDetailRoute(mangaId = manga.id, title = manga.title.userPreferred),
+                            ) { launchSingleTop = true }
+                        },
+                        onExtensionsClick = {
+                            navController.navigate(MangaExtensionsRoute()) { launchSingleTop = true }
+                        },
+                    )
+                }
                 entry<FolderDetailRoute> { route ->
                     FolderDestination(
                         route = route,
@@ -2514,7 +2562,14 @@ internal fun MainAppContent(
                                             icon = Icons.Default.Info,
                                             label = stringResource(Res.string.cw_action_go_to_details),
                                             onSelected = {
-                                                navController.navigate(item.toContinueWatchingDetailRoute())
+                                                val mangaId = MangaProgressRepository.mangaIdFromItem(item)
+                                                if (mangaId != null) {
+                                                    navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title)) {
+                                                        launchSingleTop = true
+                                                    }
+                                                } else {
+                                                    navController.navigate(item.toContinueWatchingDetailRoute())
+                                                }
                                             },
                                         ),
                                     )
@@ -2582,7 +2637,14 @@ internal fun MainAppContent(
                 onDismiss = { selectedContinueWatchingForActions = null },
                 onOpenDetails = {
                     selectedContinueWatchingForActions?.let { item ->
-                        navController.navigate(item.toContinueWatchingDetailRoute())
+                        val mangaId = MangaProgressRepository.mangaIdFromItem(item)
+                        if (mangaId != null) {
+                            navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title)) {
+                                launchSingleTop = true
+                            }
+                        } else {
+                            navController.navigate(item.toContinueWatchingDetailRoute())
+                        }
                     }
                 },
                 onStartFromBeginning = selectedContinueWatchingForActions

@@ -33,6 +33,7 @@ internal fun LazyListScope.contentDiscoveryContent(
     onMediaServersClick: () -> Unit,
     onCatalogsClick: () -> Unit,
     onCollectionsClick: () -> Unit,
+    onMangaExtensionsClick: () -> Unit = {},
 ) {
     item {
         val recentSearchesEnabled by remember {
@@ -109,6 +110,22 @@ internal fun LazyListScope.contentDiscoveryContent(
                     description = stringResource(Res.string.settings_content_discovery_collections_description),
                     isTablet = isTablet,
                     onClick = onCollectionsClick,
+                )
+            }
+        }
+    }
+
+    item {
+        SettingsSection(
+            title = "MANGA",
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsNavigationRow(
+                    title = "Mihon Extensions",
+                    description = "Add Mihon extensions to read manga",
+                    isTablet = isTablet,
+                    onClick = onMangaExtensionsClick,
                 )
             }
         }

@@ -75,6 +75,7 @@ import com.nuvio.app.features.livetv.LiveTvSportsHomeRowReserveHeight
 import com.nuvio.app.features.livetv.LiveTvSportsHomeSection
 import com.nuvio.app.features.livetv.LiveTvSportsHomeSheet
 import com.nuvio.app.features.livetv.rememberLiveTvSportsHomeRow
+import com.nuvio.app.features.manga.MangaProgressRepository
 import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.tracking.RewatchRunPosition
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
@@ -194,6 +195,10 @@ fun HomeScreen(
     val watchProgressUiState by WatchProgressRepository.uiState.collectAsStateWithLifecycle()
     val effectiveWatchProgressSource = watchProgressUiState.source
     val cloudLibraryUiState by CloudLibraryRepository.uiState.collectAsStateWithLifecycle()
+    val mangaProgressMap by remember {
+        MangaProgressRepository.ensureLoaded()
+        MangaProgressRepository.state
+    }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     val trackingSettingsUiState by remember {
         TrackingSettingsRepository.ensureLoaded()
@@ -651,8 +656,9 @@ fun HomeScreen(
         continueWatchingPreferences.sortMode,
         cloudLibraryUiState,
         cwPosterPattern,
+        mangaProgressMap,
     ) {
-        buildHomeContinueWatchingItems(
+        val baseItems = buildHomeContinueWatchingItems(
             visibleEntries = visibleContinueWatchingEntries,
             cachedInProgressByProgressKey = cachedInProgressItems,
             nextUpItemsBySeries = (awaitingNextUpItems + effectivNextUpItems).withLibraryPremieres(libraryPremiereItems),
@@ -663,6 +669,8 @@ fun HomeScreen(
         ).withoutShownPremieres().let { items ->
             items.withCustomPosterUrls(cwPosterPattern)
         }
+        val mangaItems = MangaProgressRepository.toContinueWatchingItems(mangaProgressMap)
+        if (mangaItems.isEmpty()) baseItems else mangaItems + baseItems
     }
     SideEffect {
         shownContinueWatchingItems.items = allContinueWatchingItems
