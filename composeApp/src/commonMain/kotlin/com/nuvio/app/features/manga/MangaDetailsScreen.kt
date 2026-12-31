@@ -528,9 +528,9 @@ private fun MangaDetailsContent(
                 contentPadding = PaddingValues(bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Full-bleed hero with official title logo (matching DetailHero)
+                // Full-bleed hero with poster + official title logo + meta + ratings (matching Vagabond reference)
                 item(key = "hero") {
-                    Box(Modifier.fillMaxWidth().height(340.dp)) {
+                    Box(Modifier.fillMaxWidth().height(420.dp)) {
                         if (heroImage != null) {
                             AsyncImage(
                                 model = heroImage,
@@ -539,118 +539,142 @@ private fun MangaDetailsContent(
                                     .fillMaxSize()
                                     .then(if (cinematicBackdropEnabled) Modifier.featherArtwork() else Modifier),
                                 contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter,
                             )
                         }
                         Box(
                             Modifier.fillMaxSize().background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.Black.copy(alpha = 0.36f),
+                                        Color.Black.copy(alpha = 0.28f),
                                         Color.Transparent,
                                         if (cinematicBackdropEnabled) {
-                                            background.copy(alpha = 0.18f + 0.26f * cinematicBlurProgress)
+                                            background.copy(alpha = 0.28f + 0.24f * cinematicBlurProgress)
                                         } else {
-                                            background.copy(alpha = 0.65f)
+                                            background.copy(alpha = 0.72f)
                                         },
                                         if (cinematicBackdropEnabled) Color.Transparent else background,
                                     ),
                                 ),
                             ),
                         )
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
-                                .padding(horizontal = side, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                .padding(horizontal = side, vertical = 14.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            if (logoUrl != null && !logoLoadError) {
+                            if (cover != null) {
                                 AsyncImage(
-                                    model = logoUrl,
+                                    model = cover,
                                     contentDescription = manga.title.userPreferred,
                                     modifier = Modifier
-                                        .fillMaxWidth(0.72f)
-                                        .height(82.dp),
-                                    alignment = Alignment.CenterStart,
-                                    contentScale = ContentScale.Fit,
-                                    onError = { logoLoadError = true },
-                                )
-                            } else {
-                                Text(
-                                    text = manga.title.userPreferred,
-                                    style = MaterialTheme.typography.displaySmall,
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.Bold,
-                                    color = textColor,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                        .width(106.dp)
+                                        .height(158.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                                    contentScale = ContentScale.Crop,
                                 )
                             }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        ) {
-                            metaPieces.forEach { piece ->
-                                Text(
-                                    text = piece,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = textColor,
-                                )
-                            }
-                            manga.format?.let { format ->
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color.Transparent,
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
-                                ) {
-                                    Text(
-                                        text = format.toLabel().uppercase(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = secondaryColor,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (logoUrl != null && !logoLoadError) {
+                                    AsyncImage(
+                                        model = logoUrl,
+                                        contentDescription = manga.title.userPreferred,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(64.dp),
+                                        alignment = Alignment.CenterStart,
+                                        contentScale = ContentScale.Fit,
+                                        onError = { logoLoadError = true },
                                     )
+                                } else {
+                                    Text(
+                                        text = manga.title.userPreferred,
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontFamily = FontFamily.Serif,
+                                        fontWeight = FontWeight.Bold,
+                                        color = textColor,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                ) {
+                                    metaPieces.forEach { piece ->
+                                        Text(
+                                            text = piece,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = textColor,
+                                        )
+                                    }
+                                    manga.format?.let { format ->
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = Color.Transparent,
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                                        ) {
+                                            Text(
+                                                text = format.toLabel().uppercase(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = secondaryColor,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (ratings.isNotEmpty() || loadingMeta) {
+                                    MangaRatingsRow(ratings = ratings, loading = loadingMeta && ratings.size <= 1)
+                                }
+
+                                if (manga.genres.isNotEmpty()) {
+                                    Text(
+                                        text = manga.genres.take(4).joinToString("  •  "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = secondaryColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (writers.isNotEmpty()) {
+                                    Row {
+                                        Text(
+                                            text = "Author: ",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = secondaryColor,
+                                        )
+                                        Text(
+                                            text = writers.joinToString(", "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = textColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
-
-                        if (ratings.isNotEmpty() || loadingMeta) {
-                            MangaRatingsRow(ratings = ratings, loading = loadingMeta && ratings.size <= 1)
-                        }
                     }
                 }
-            }
 
-            // Genres + Writers + Description + Read button matching Screenshots 3 & 4
+            // Description + Read button matching reference layout
             item(key = "info-and-actions") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = side),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (manga.genres.isNotEmpty()) {
-                        Text(
-                            text = manga.genres.joinToString("  •  "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = secondaryColor,
-                        )
-                    }
-                    if (writers.isNotEmpty()) {
-                        Row {
-                            Text(
-                                text = "Author:  ",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = secondaryColor,
-                            )
-                            Text(
-                                text = writers.joinToString(", "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = textColor,
-                            )
-                        }
-                    }
                     if (description.isNotBlank()) {
                         ExpandableDescription(
                             text = description,

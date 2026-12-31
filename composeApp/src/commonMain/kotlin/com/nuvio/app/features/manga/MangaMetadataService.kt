@@ -227,8 +227,6 @@ object MangaMetadataService {
                 val mdDesc = mdMatch?.description
                 if (!mdDesc.isNullOrBlank()) {
                     add(mdDesc)
-                } else if (!shortSeriesDesc.isNullOrBlank()) {
-                    add(shortSeriesDesc)
                 }
             }
             val meta = MangaChapterMeta(

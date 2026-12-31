@@ -267,7 +267,7 @@ fun MangaScreen(
                 item(key = "manga-hero", contentType = "hero") {
                     HomeHeroSection(
                         items = heroPreviews,
-                        viewportHeight = viewportHeight,
+                        viewportHeight = viewportHeight * 1.18f,
                         heroStyle = homeSettings.heroStyle,
                         listState = listState,
                         trailerPlaybackEnabled = false,
@@ -275,75 +275,6 @@ fun MangaScreen(
                         showMdbListRatings = true,
                         onItemClick = { preview ->
                             heroMangaById[preview.id]?.let(onMangaClick)
-                        },
-                    )
-                }
-            }
-
-            // Header with dedicated Search button (opens full-screen Search grid view)
-            item(key = "header", contentType = "header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = side)
-                        .padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Manga",
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                    )
-                    FrostedCircleButton(
-                        icon = Icons.Rounded.Search,
-                        contentDescription = "Search manga",
-                        size = 42.dp,
-                        iconSize = 20.dp,
-                        onClick = { searchOpen = true },
-                    )
-                }
-            }
-
-            // Dropdown filter row identical to Movies & TV Shows DiscoverFilterRow
-            item(key = "filters", contentType = "filters") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = side),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    NuvioDropdownChip(
-                        title = "Select Type",
-                        label = TypeOptions.firstOrNull { it.key == originFilter }?.label ?: "All Manga",
-                        selectedKey = originFilter,
-                        options = TypeOptions,
-                        onSelected = {
-                            originFilter = it.key
-                            searchOpen = true
-                        },
-                    )
-                    NuvioDropdownChip(
-                        title = "Select Catalog",
-                        label = SortOptions.firstOrNull { it.key == sortFilter }?.label ?: "Popular",
-                        selectedKey = sortFilter,
-                        options = SortOptions,
-                        onSelected = {
-                            sortFilter = it.key
-                            searchOpen = true
-                        },
-                    )
-                    NuvioDropdownChip(
-                        title = "Select Genre",
-                        label = genre ?: "All Genres",
-                        selectedKey = genre ?: "",
-                        options = genreOptions,
-                        onSelected = { option ->
-                            genre = option.key.ifBlank { null }
-                            searchOpen = true
                         },
                     )
                 }
@@ -398,6 +329,20 @@ fun MangaScreen(
                     }
                 }
             }
+        }
+
+        // Clean white-only search icon overlaid at the top-right corner of the Hero Banner
+        IconButton(
+            onClick = { searchOpen = true },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = statusBarTop + 6.dp, end = 8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = "Search manga",
+                tint = Color.White,
+            )
         }
     }
 }
