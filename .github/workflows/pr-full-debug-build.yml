@@ -1,4 +1,4 @@
-name: fix(NDK installation)
+name: PR Full Debug Build
 
 on:
   pull_request:
