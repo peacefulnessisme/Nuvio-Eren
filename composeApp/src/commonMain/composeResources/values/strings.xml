@@ -3208,6 +3208,8 @@
     <string name="settings_playback_page_subtitles_description">Languages, style, and rendering</string>
     <string name="settings_playback_page_video">Video</string>
     <string name="settings_playback_page_video_description">Decoding, video output, and HDR</string>
+    <string name="settings_playback_page_manga">Manga</string>
+    <string name="settings_playback_page_manga_description">Reading mode, page scale, filters, and comfort</string>
     <string name="settings_playback_page_buffer">Buffer and cache</string>
     <string name="settings_playback_page_buffer_description">Memory, buffering, and disk cache</string>
     <string name="settings_playback_page_p2p">P2P streaming</string>

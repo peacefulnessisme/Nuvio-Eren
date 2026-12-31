@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.FloatingNavigationBar
+import com.nuvio.app.core.ui.FloatingNavigationCircleButton
 import com.nuvio.app.core.ui.FloatingNavigationItem
 import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioClassicNavigationBar
@@ -35,7 +36,10 @@ import com.nuvio.app.core.ui.LocalNuvioTabletNavLayout
 import com.nuvio.app.core.ui.floatingNavigationBarPadding
 import com.nuvio.app.features.settings.NavBarPosition
 import com.nuvio.app.core.ui.rememberNuvioNavBarScrollState
+import com.nuvio.app.features.profiles.ActiveProfileMiniAvatar
+import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSwitcherTab
 import com.nuvio.app.features.settings.NavBarStyle
 import com.nuvio.app.features.settings.ThemeSettingsRepository
@@ -205,6 +209,11 @@ internal fun MainTabsDestination(
                         inlineLabels = isTabletLayout,
                         glassStyle = navBarGlass,
                         defaultIconColorOverride = navBarDefaultIconColorOverride,
+                        profileSelected = highlightedTab == AppScreenTab.Settings,
+                        onProfileClick = { onTabSelected(AppScreenTab.Settings) },
+                        onProfileSelected = onProfileSelected,
+                        onAddProfileRequested = onAddProfileRequested,
+                        popupBelowAnchor = floatingBarOnTop,
                     )
                 }
             }
@@ -227,6 +236,11 @@ private fun MainFloatingNavigationBar(
     inlineLabels: Boolean,
     glassStyle: LiquidGlassStyle,
     defaultIconColorOverride: Color?,
+    profileSelected: Boolean,
+    onProfileClick: () -> Unit,
+    onProfileSelected: (NuvioProfile) -> Unit,
+    onAddProfileRequested: () -> Unit,
+    popupBelowAnchor: Boolean,
 ) {
     val liquidGlassBarEffects by ThemeSettingsRepository.navBarLiquidGlassBarEffects.collectAsStateWithLifecycle()
     val liquidGlassSelectionEffects by ThemeSettingsRepository.navBarLiquidGlassSelectionEffects.collectAsStateWithLifecycle()
@@ -243,7 +257,73 @@ private fun MainFloatingNavigationBar(
         liquidGlassSelectionEffects = liquidGlassSelectionEffects,
         inlineLabels = inlineLabels,
         defaultIconColorOverride = defaultIconColorOverride,
+        trailingButton = { barHeight, glassBarActive, barEffects, glowStrength ->
+            FloatingProfileCircleButton(
+                size = barHeight,
+                selected = profileSelected,
+                backdrop = backdrop,
+                glassBarActive = glassBarActive,
+                glassStyle = glassStyle,
+                barEffects = barEffects,
+                glowStrength = glowStrength,
+                onClick = onProfileClick,
+                onProfileSelected = onProfileSelected,
+                onAddProfileRequested = onAddProfileRequested,
+                popupBelowAnchor = popupBelowAnchor,
+                defaultIconColorOverride = defaultIconColorOverride,
+            )
+        },
     )
+}
+
+@Composable
+private fun FloatingProfileCircleButton(
+    size: Dp,
+    selected: Boolean,
+    backdrop: Backdrop?,
+    glassBarActive: Boolean,
+    glassStyle: LiquidGlassStyle,
+    barEffects: LiquidGlassEffectSettings,
+    glowStrength: Float,
+    onClick: () -> Unit,
+    onProfileSelected: (NuvioProfile) -> Unit,
+    onAddProfileRequested: () -> Unit,
+    popupBelowAnchor: Boolean,
+    defaultIconColorOverride: Color?,
+) {
+    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val avatars by AvatarRepository.avatars.collectAsStateWithLifecycle()
+    val avatarSizeDp = (size.value * 0.56f).toInt().coerceIn(26, 36)
+
+    FloatingNavigationCircleButton(
+        size = size,
+        selected = selected,
+        backdrop = backdrop,
+        glassBarActive = glassBarActive,
+        glassStyle = glassStyle,
+        barEffects = barEffects,
+        glowStrength = glowStrength,
+    ) {
+        ProfileSwitcherTab(
+            selected = selected,
+            onClick = onClick,
+            onProfileSelected = onProfileSelected,
+            onAddProfileRequested = onAddProfileRequested,
+            backdrop = backdrop,
+            popupBelowAnchor = popupBelowAnchor,
+            defaultIconColorOverride = defaultIconColorOverride,
+            modifier = Modifier.fillMaxSize(),
+            triggerContent = { isSelected ->
+                ActiveProfileMiniAvatar(
+                    profile = profileState.activeProfile,
+                    avatars = avatars,
+                    selected = isSelected,
+                    size = avatarSizeDp,
+                    iconColorOverride = defaultIconColorOverride,
+                )
+            },
+        )
+    }
 }
 
 @Composable
@@ -300,24 +380,6 @@ internal fun mainFloatingNavigationItems(
             ),
         )
     }
-    add(
-        FloatingNavigationItem(
-            selected = highlightedTab == AppScreenTab.Settings,
-            onClick = { onTabSelected(AppScreenTab.Settings) },
-            label = stringResource(Res.string.compose_nav_profile),
-            content = { onClick, iconColorOverride ->
-                ProfileSwitcherTab(
-                    selected = highlightedTab == AppScreenTab.Settings,
-                    onClick = onClick,
-                    onProfileSelected = onProfileSelected,
-                    onAddProfileRequested = onAddProfileRequested,
-                    backdrop = backdrop,
-                    popupBelowAnchor = false,
-                    defaultIconColorOverride = iconColorOverride ?: defaultIconColorOverride,
-                )
-            },
-        ),
-    )
 }
 
 @Composable
@@ -473,6 +535,22 @@ internal fun BoxScope.SettingsRouteNavigationBar(
                 liquidGlassBarEffects = liquidGlassBarEffects,
                 liquidGlassSelectionEffects = liquidGlassSelectionEffects,
                 defaultIconColorOverride = defaultIconColorOverride,
+                trailingButton = { barHeight, glassBarActive, barEffects, glowStrength ->
+                    FloatingProfileCircleButton(
+                        size = barHeight,
+                        selected = true,
+                        backdrop = backdrop,
+                        glassBarActive = glassBarActive,
+                        glassStyle = glass,
+                        barEffects = barEffects,
+                        glowStrength = glowStrength,
+                        onClick = { onTabSelected(AppScreenTab.Settings) },
+                        onProfileSelected = onProfileSelected,
+                        onAddProfileRequested = onAddProfileRequested,
+                        popupBelowAnchor = onTop,
+                        defaultIconColorOverride = defaultIconColorOverride,
+                    )
+                },
             )
         }
     }

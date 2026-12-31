@@ -240,6 +240,7 @@ private fun ChapterReader(
     }
 
     val background = listOf(Color.Black, Color.DarkGray, Color.White)[settings.background.coerceIn(0, 2)]
+    Box(modifier = Modifier.fillMaxSize()) {
     MangaGlassBackdropContainer(
         modifier = Modifier.background(background),
         background = {
@@ -565,51 +566,16 @@ private fun ChapterReader(
         },
     )
 
-    if (options) {
-        Dialog(
-            onDismissRequest = { options = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = Color.Transparent,
-                modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .fillMaxHeight(0.84f)
-                    .frostedGlass(
-                        RoundedCornerShape(28.dp),
-                        fill = MangaGlass.GlassFillStrong,
-                        strongBorder = true,
-                        blurRadius = 22.dp,
-                    ),
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 16.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Reader Settings",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                        )
-                        FrostedCircleButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "Close",
-                            size = 38.dp,
-                            iconSize = 18.dp,
-                            onClick = { options = false },
-                        )
-                    }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        MangaReaderSettingsControls(isTablet = false)
-                    }
-                }
-            }
-        }
+    AnimatedVisibility(
+        visible = options,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        MangaReaderSettingsScreen(
+            onBack = { options = false },
+            isTablet = false,
+        )
     }
 
     if (showSourcePicker && onSwitchSource != null) {
@@ -717,6 +683,7 @@ private fun ChapterReader(
                 }
             }
         }
+    }
     }
 }
 

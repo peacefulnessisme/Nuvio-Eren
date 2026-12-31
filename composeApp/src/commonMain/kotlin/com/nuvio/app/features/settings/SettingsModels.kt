@@ -1,6 +1,7 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -151,6 +152,11 @@ internal enum class SettingsPage(
     ),
     PlaybackP2p(
         titleRes = Res.string.settings_playback_page_p2p,
+        category = SettingsCategory.Watch,
+        parentPage = Playback,
+    ),
+    PlaybackManga(
+        titleRes = Res.string.settings_playback_page_manga,
         category = SettingsCategory.Watch,
         parentPage = Playback,
     ),
@@ -362,6 +368,7 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.PlaybackVideo -> Icons.Default.VideoSettings
         SettingsPage.PlaybackBuffer -> Icons.Default.NetworkCheck
         SettingsPage.PlaybackP2p -> Icons.Default.Hub
+        SettingsPage.PlaybackManga -> Icons.AutoMirrored.Filled.MenuBook
         SettingsPage.Profile -> Icons.Default.Person
         SettingsPage.WhatsNew -> Icons.Default.NewReleases
         SettingsPage.DebugLogs -> Icons.Default.BugReport

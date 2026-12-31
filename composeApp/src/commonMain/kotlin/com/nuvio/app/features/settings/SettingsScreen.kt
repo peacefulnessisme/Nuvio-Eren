@@ -760,7 +760,8 @@ private fun MobileSettingsScreen(
                 SettingsPage.PlaybackSubtitles,
                 SettingsPage.PlaybackVideo,
                 SettingsPage.PlaybackBuffer,
-                SettingsPage.PlaybackP2p -> playbackSettingsContent(
+                SettingsPage.PlaybackP2p,
+                SettingsPage.PlaybackManga -> playbackSettingsContent(
                     isTablet = false,
                     page = page,
                     onPageChange = onPageChange,
@@ -1244,7 +1245,8 @@ private fun TabletSettingsScreen(
                     SettingsPage.PlaybackSubtitles,
                     SettingsPage.PlaybackVideo,
                     SettingsPage.PlaybackBuffer,
-                    SettingsPage.PlaybackP2p -> playbackSettingsContent(
+                    SettingsPage.PlaybackP2p,
+                    SettingsPage.PlaybackManga -> playbackSettingsContent(
                         isTablet = true,
                         page = page,
                         onPageChange = ::openInlinePage,

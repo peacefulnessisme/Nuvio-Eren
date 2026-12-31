@@ -6,17 +6,22 @@ import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -30,6 +35,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
@@ -49,6 +55,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.LiquidGlassStyle
@@ -117,6 +124,7 @@ internal fun FloatingNavigationBar(
     defaultIconColorOverride: Color? = null,
     scrollBounceTrigger: Int = 0,
     scrollBounceDirection: Float = 0f,
+    trailingButton: (@Composable (barHeight: Dp, glassBarActive: Boolean, barEffects: LiquidGlassEffectSettings, glowStrength: Float) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     val showGlow = !floatingNavigationGlowSupported || glowEnabled
@@ -218,7 +226,11 @@ internal fun FloatingNavigationBar(
         48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction,
         iconSize + labelHeight * labelFraction + 16.dp,
     )
-    val horizontalPadding = 58.dp - 30.dp * labelFraction
+    val horizontalPadding = if (trailingButton != null) {
+        40.dp - 24.dp * labelFraction
+    } else {
+        58.dp - 30.dp * labelFraction
+    }
     // Inline (tablet) pill: expanded fits icon + label per tab, compact shrinks to icon-only
     // slots instead of keeping most of the expanded width.
     val inlineMaxWidth = run {
@@ -257,8 +269,14 @@ internal fun FloatingNavigationBar(
             .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.BottomCenter,
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         BoxWithConstraints(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .widthIn(max = if (inlineLabels) inlineMaxWidth else 400.dp)
                 .fillMaxWidth()
                 .height(trackHeight)
@@ -576,6 +594,58 @@ internal fun FloatingNavigationBar(
                 }
             }
         }
+        trailingButton?.invoke(trackHeight, glassMode.bar, floatingBarEffects, glowStrength)
+        }
+    }
+}
+
+/**
+ * Circular floating button that mirrors the exact Liquid Glass material, borders, blur,
+ * refraction, and shadow of [FloatingNavigationBar].
+ */
+@Composable
+internal fun FloatingNavigationCircleButton(
+    size: Dp,
+    selected: Boolean,
+    backdrop: Backdrop?,
+    glassBarActive: Boolean,
+    glassStyle: LiquidGlassStyle,
+    barEffects: LiquidGlassEffectSettings,
+    glowStrength: Float,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val accentColor = MaterialTheme.nuvio.colors.accent
+    val circleEffects = remember(barEffects) {
+        barEffects.copy(cornerRadiusPercent = 50f)
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        KeyedLiquidGlassRadius(cornerRadiusPercent = 50f) {
+            if (glassBarActive && backdrop != null) {
+                LiquidGlassFrostedBar(
+                    backdrop = backdrop,
+                    modifier = Modifier.matchParentSize(),
+                    glowStrength = glowStrength,
+                    settings = circleEffects,
+                    style = glassStyle,
+                )
+            } else {
+                SolidGlassBar(Modifier.matchParentSize(), glassStyle.edgeHighlight)
+            }
+        }
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(1.5.dp, accentColor.copy(alpha = 0.7f), CircleShape),
+            )
+        }
+        content()
     }
 }
 

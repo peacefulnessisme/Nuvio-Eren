@@ -18,6 +18,7 @@ internal enum class PlaybackSection(
     Video(SettingsPage.PlaybackVideo, Res.string.settings_playback_page_video_description),
     Buffer(SettingsPage.PlaybackBuffer, Res.string.settings_playback_page_buffer_description),
     P2p(SettingsPage.PlaybackP2p, Res.string.settings_playback_page_p2p_description),
+    Manga(SettingsPage.PlaybackManga, Res.string.settings_playback_page_manga_description),
 }
 
 internal fun visiblePlaybackSections(
