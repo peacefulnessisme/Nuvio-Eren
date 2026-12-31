@@ -50,6 +50,7 @@ import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_MAL
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TMDB
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TOMATOES
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TRAKT
+import nuvio.composeapp.generated.resources.anilist_logo
 import com.nuvio.app.features.mdblist.RottenTomatoesStatus
 import com.nuvio.app.features.mdblist.orderRatingsForDisplay
 import com.nuvio.app.features.mdblist.rottenTomatoesStatus
@@ -418,6 +419,14 @@ private val ratingVisuals = listOf(
         logoWidth = 16.dp,
         valueColor = Color(0xFFFFCC33),
         format = ::formatWhole,
+    ),
+    RatingVisuals(
+        source = "anilist",
+        displayName = "AniList",
+        logo = Res.drawable.anilist_logo,
+        logoWidth = 16.dp,
+        valueColor = Color(0xFF02A9FF),
+        format = ::formatPercent,
     ),
 )
 

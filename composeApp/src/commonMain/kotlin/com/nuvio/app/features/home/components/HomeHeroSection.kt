@@ -375,7 +375,7 @@ internal fun HomeHeroSection(
                         }
                 }
                 neighbours.forEach { item ->
-                    if (MetaDetailsRepository.peek(item.type, item.id) == null) {
+                    if (!item.type.equals("manga", ignoreCase = true) && MetaDetailsRepository.peek(item.type, item.id) == null) {
                         runCatching { MetaDetailsRepository.fetch(item.type, item.id) }
                     }
                 }
@@ -417,7 +417,7 @@ internal fun HomeHeroSection(
                 heroTrailerPlaybackSource = null
                 heroTrailerReady = false
                 heroTrailerFinished = false
-                if (!effectiveTrailerPlaybackEnabled) return@LaunchedEffect
+                if (!effectiveTrailerPlaybackEnabled || currentItem.type.equals("manga", ignoreCase = true)) return@LaunchedEffect
                 val resolvedSource = async {
                     val meta = runCatching {
                         MetaDetailsRepository.fetch(currentItem.type, currentItem.id)

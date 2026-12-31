@@ -52,13 +52,14 @@ object MangaMetadataService {
         val (result, fromMihon, isFallback) = supervisorScope {
             val malDeferred = async { fetchMalRating(manga.idMal, searchTitle) }
             val kitsuDeferred = async { fetchKitsuRating(searchTitle) }
-            val muDeferred = async { fetchMangaUpdatesRating(searchTitle) }
+            val muDeferred = async { fetchMangaUpdatesInfo(manga, searchTitle) }
             val logoDeferred = async { fetchLogoUrl(manga, searchTitle) }
             val mdDeferred = async { fetchMangaDex(manga, searchTitle, fallbackCover) }
             val mihonDeferred = async { fetchBestMihonMatch(manga) }
 
             val md = mdDeferred.await()
             val mihonMatch = mihonDeferred.await()
+            val muInfo = muDeferred.await()
             val ratings = buildList {
                 manga.averageScore?.takeIf { it > 0 }?.let { score ->
                     add(
@@ -72,7 +73,7 @@ object MangaMetadataService {
                 malDeferred.await()?.let { add(it) }
                 md?.rating?.let { add(it) }
                 kitsuDeferred.await()?.let { add(it) }
-                muDeferred.await()?.let { add(it) }
+                muInfo?.rating?.let { add(it) }
             }
 
             val volumes = if (md != null && md.volumes.isNotEmpty()) {
@@ -124,6 +125,7 @@ object MangaMetadataService {
                 volumes = volumes,
                 chapters = chapters,
                 logoUrl = logoDeferred.await(),
+                animeProgress = muInfo?.animeProgress,
             )
             Triple(meta, hasMihon, fallbackUsed)
         }
@@ -342,19 +344,118 @@ object MangaMetadataService {
         MangaExternalRating(MangaRatingProvider.KITSU, "Kitsu", formatOneDecimal(rating / 10.0))
     }
 
-    private suspend fun fetchMangaUpdatesRating(title: String): MangaExternalRating? = safeFetch {
+    private data class MangaUpdatesInfo(
+        val rating: MangaExternalRating? = null,
+        val animeProgress: AnimeAdaptationProgress? = null,
+    )
+
+    private fun latestAnimeAdaptation(manga: MangaDetails): MangaRelated? {
+        val fromEdges = manga.relations?.edges.orEmpty()
+            .filter { edge ->
+                edge.node?.type == "ANIME" &&
+                    !edge.node.isAdult &&
+                    edge.relationType.equals("ADAPTATION", ignoreCase = true)
+            }
+            .mapNotNull { it.node }
+        val candidates = if (fromEdges.isNotEmpty()) {
+            fromEdges
+        } else {
+            manga.relations?.nodes.orEmpty().filter { it.type == "ANIME" && !it.isAdult }
+        }
+        if (candidates.isEmpty()) return null
+        fun formatPriority(format: String?): Int = when (format?.uppercase()) {
+            "TV" -> 4
+            "TV_SHORT" -> 3
+            "ONA" -> 2
+            "MOVIE" -> 1
+            else -> 0
+        }
+        return candidates
+            .distinctBy { it.id }
+            .sortedWith(
+                compareByDescending<MangaRelated> { it.seasonYear ?: it.startDate?.year ?: 0 }
+                    .thenByDescending { formatPriority(it.format) }
+                    .thenByDescending { it.episodes ?: 0 }
+                    .thenByDescending { it.id },
+            )
+            .firstOrNull()
+    }
+
+    private val ANIME_END_CHAPTER_REGEX = Regex(
+        """(?:chap(?:ter)?\.?|ch\.?)\s*(\d+(?:\.\d+)?)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun parseAnimeEndChapter(rawEnd: String?): Pair<Double, String>? {
+        val cleaned = rawEnd?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val matches = ANIME_END_CHAPTER_REGEX.findAll(cleaned).toList()
+        if (matches.isEmpty()) return null
+        val rawNum = matches.last().groupValues.getOrNull(1) ?: return null
+        val num = rawNum.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        val label = if (num % 1.0 == 0.0) num.toInt().toString() else rawNum
+        return num to label
+    }
+
+    private suspend fun fetchMangaUpdatesInfo(manga: MangaDetails, title: String): MangaUpdatesInfo? = safeFetch {
         if (title.isBlank()) return@safeFetch null
         val body = buildJsonObject {
             put("search", title)
-            put("perpage", 1)
+            put("perpage", 5)
         }.toString()
         val root = json.parseToJsonElement(
             httpPostJson("https://api.mangaupdates.com/v1/series/search", body),
         ) as? JsonObject ?: return@safeFetch null
-        val first = (root["results"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return@safeFetch null
-        val record = first["record"] as? JsonObject ?: return@safeFetch null
-        val score = record.double("bayesian_rating")?.takeIf { it > 0.0 } ?: return@safeFetch null
-        MangaExternalRating(MangaRatingProvider.MANGAUPDATES, "MU", formatOneDecimal(score))
+        val results = (root["results"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+        if (results.isEmpty()) return@safeFetch null
+
+        val expectedTitles = listOfNotNull(
+            manga.title.english,
+            manga.title.userPreferred,
+            manga.title.romaji,
+            manga.title.native,
+        ).map(::normalize).filter { it.isNotBlank() }.toSet()
+
+        val exactEntry = results.firstOrNull { entry ->
+            val rec = entry["record"] as? JsonObject ?: return@firstOrNull false
+            val recTitle = normalize(rec.string("title").orEmpty())
+            recTitle.isNotBlank() && recTitle in expectedTitles
+        }
+        val selectedRecord = (exactEntry ?: results.first())["record"] as? JsonObject ?: return@safeFetch null
+        val rating = selectedRecord.double("bayesian_rating")
+            ?.takeIf { it > 0.0 }
+            ?.let { MangaExternalRating(MangaRatingProvider.MANGAUPDATES, "MU", formatOneDecimal(it)) }
+
+        var animeProgress: AnimeAdaptationProgress? = null
+        val latestAnime = latestAnimeAdaptation(manga)
+        if (latestAnime != null && exactEntry != null) {
+            val seriesId = selectedRecord.long("series_id")
+            if (seriesId != null && seriesId > 0L) {
+                val detail = safeFetch {
+                    json.parseToJsonElement(
+                        httpGetText("https://api.mangaupdates.com/v1/series/$seriesId"),
+                    ) as? JsonObject
+                }
+                val animeObj = detail?.get("anime") as? JsonObject
+                val rawEnd = animeObj?.string("end")?.trim()?.takeIf { it.isNotBlank() }
+                val parsed = parseAnimeEndChapter(rawEnd)
+                if (parsed != null && rawEnd != null) {
+                    val animeName = latestAnime.title.english?.takeIf { it.isNotBlank() }
+                        ?: latestAnime.title.userPreferred.takeIf { it.isNotBlank() }
+                        ?: latestAnime.title.romaji?.takeIf { it.isNotBlank() }
+                        ?: latestAnime.title.native.orEmpty()
+                    if (animeName.isNotBlank()) {
+                        animeProgress = AnimeAdaptationProgress(
+                            animeTitle = animeName,
+                            animeYear = latestAnime.seasonYear ?: latestAnime.startDate?.year,
+                            chapterNumber = parsed.first,
+                            chapterNumberLabel = parsed.second,
+                            rawEndLabel = rawEnd,
+                        )
+                    }
+                }
+            }
+        }
+        MangaUpdatesInfo(rating = rating, animeProgress = animeProgress)
     }
 
     private data class MangaDexResult(
@@ -603,6 +704,8 @@ object MangaMetadataService {
     private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 
     private fun JsonObject.double(key: String) = (get(key) as? JsonPrimitive)?.doubleOrNull
+
+    private fun JsonObject.long(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
 
     private fun normalize(value: String): String =
         value.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()

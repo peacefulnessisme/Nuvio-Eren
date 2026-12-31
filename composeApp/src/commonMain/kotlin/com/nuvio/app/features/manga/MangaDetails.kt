@@ -53,12 +53,26 @@ data class MangaRelated(
     val title: MangaTitle = MangaTitle(),
     val coverImage: MangaCover = MangaCover(),
     val startDate: MangaDate? = null,
+    val format: String? = null,
+    val status: String? = null,
+    val episodes: Int? = null,
+    val seasonYear: Int? = null,
+    val idMal: Int? = null,
 ) {
     fun toManga() = Manga(id, title, coverImage, startDate)
 }
 
 @Serializable
-data class MangaRelations(val nodes: List<MangaRelated> = emptyList())
+data class MangaRelationEdge(
+    val relationType: String? = null,
+    val node: MangaRelated? = null,
+)
+
+@Serializable
+data class MangaRelations(
+    val edges: List<MangaRelationEdge> = emptyList(),
+    val nodes: List<MangaRelated> = emptyList(),
+)
 
 @Serializable
 data class MangaRecommendations(val nodes: List<MangaRecommendation> = emptyList())
@@ -94,11 +108,20 @@ data class MangaChapterMeta(
     val rating: MangaExternalRating? = null,
 )
 
+data class AnimeAdaptationProgress(
+    val animeTitle: String,
+    val animeYear: Int? = null,
+    val chapterNumber: Double,
+    val chapterNumberLabel: String,
+    val rawEndLabel: String,
+)
+
 data class MangaRichMetadata(
     val ratings: List<MangaExternalRating> = emptyList(),
     val volumes: List<MangaVolume> = emptyList(),
     val chapters: List<MangaChapterMeta> = emptyList(),
     val logoUrl: String? = null,
+    val animeProgress: AnimeAdaptationProgress? = null,
 )
 
 @Serializable
@@ -108,11 +131,12 @@ internal data class MangaDetailsData(@kotlinx.serialization.SerialName("Media") 
 internal data class MangaDetailsResponse(val data: MangaDetailsData? = null)
 
 private const val RELATED = "id type isAdult title{userPreferred english romaji native} coverImage{extraLarge large} startDate{year}"
+private const val RELATED_EDGE = "$RELATED format status episodes seasonYear idMal"
 
 internal const val DETAILS_QUERY = "query(\$id:Int){Media(id:\$id,type:MANGA){" +
     "id idMal title{userPreferred english romaji native} coverImage{extraLarge large} bannerImage description(asHtml:false) " +
     "format status chapters volumes averageScore meanScore startDate{year} genres " +
     "staff(sort:RELEVANCE,perPage:15){edges{role node{id name{full} image{large}}}} " +
     "characters(sort:[ROLE,RELEVANCE],perPage:20){nodes{id name{full} image{large}}} " +
-    "relations{nodes{$RELATED}} " +
+    "relations{edges{relationType node{$RELATED_EDGE}} nodes{$RELATED}} " +
     "recommendations(sort:RATING_DESC,perPage:20){nodes{mediaRecommendation{$RELATED}}}}}"

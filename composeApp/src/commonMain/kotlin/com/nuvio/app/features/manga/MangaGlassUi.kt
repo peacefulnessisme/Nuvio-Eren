@@ -172,13 +172,18 @@ internal fun FrostedBackButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
-) = FrostedCircleButton(
-    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-    contentDescription = "Back",
-    onClick = onClick,
-    modifier = modifier,
-    size = size,
-)
+) {
+    com.nuvio.app.core.ui.NuvioBackButton(
+        onClick = onClick,
+        modifier = modifier,
+        containerColor = Color.Transparent,
+        contentColor = Color.White,
+        buttonSize = size,
+        iconSize = 24.dp,
+        contentDescription = "Back",
+        hiddenUnderNativeNavigation = false,
+    )
+}
 
 /** Translucent liquid-glass pill chip; pure white with black text when selected. */
 @Composable

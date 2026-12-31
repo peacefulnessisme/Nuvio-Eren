@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.PlaylistAddCheckCircle
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Refresh
@@ -61,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.ArtworkBackdrop
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
@@ -88,14 +92,20 @@ import com.nuvio.app.core.ui.NuvioPosterCard
 import com.nuvio.app.core.ui.NuvioProgressBar
 import com.nuvio.app.core.ui.NuvioWatchedBadge
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
 import com.nuvio.app.core.ui.glass.ambientLiquidGlass
+import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
+import com.nuvio.app.core.ui.glass.nuvioBackdropSource
+import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
+import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaPerson
+import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.components.DetailCastSection
 import com.nuvio.app.features.details.components.ExpandableDescription
@@ -465,11 +475,31 @@ private fun MangaDetailsContent(
         )
     }
 
-    MangaGlassBackdropContainer(
-        background = {
+    val cinematicBackdropEnabled = metaSettings.backgroundMode == MetaScreenBackgroundMode.Cinematic &&
+        !heroImage.isNullOrBlank()
+    val cinematicArtworkBackdrop = rememberNuvioBackdrop()
+    val cinematicBackdrop = rememberArtworkBackdrop(
+        imageUrl = heroImage.takeIf { cinematicBackdropEnabled },
+        enabled = cinematicBackdropEnabled,
+    )
+    val glassEnabled = cinematicBackdropEnabled && isLiquidGlassSupported()
+
+    Box(Modifier.fillMaxSize().background(background)) {
+        if (cinematicBackdropEnabled) {
+            ArtworkBackdrop(
+                image = cinematicBackdrop,
+                modifier = Modifier.nuvioBackdropSource(cinematicArtworkBackdrop),
+                scrim = SolidColor(background.copy(alpha = 0.36f)),
+            )
+        }
+        CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides if (glassEnabled) cinematicArtworkBackdrop else null,
+        ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().background(background),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (!cinematicBackdropEnabled) Modifier.background(background) else Modifier),
                 contentPadding = PaddingValues(bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -488,10 +518,10 @@ private fun MangaDetailsContent(
                             Modifier.fillMaxSize().background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.Black.copy(alpha = 0.2f),
+                                        Color.Black.copy(alpha = 0.42f),
                                         Color.Transparent,
-                                        background.copy(alpha = 0.65f),
-                                        background,
+                                        background.copy(alpha = if (cinematicBackdropEnabled) 0.55f else 0.65f),
+                                        if (cinematicBackdropEnabled) Color.Transparent else background,
                                     ),
                                 ),
                             ),
@@ -652,6 +682,38 @@ private fun MangaDetailsContent(
                             onClick = onRefresh,
                         )
                     }
+                }
+            }
+
+            // Anime-to-Manga Reading Progress Panel ("Where the Anime Left Off")
+            val animeProgress = richMeta?.animeProgress
+            if (animeProgress != null) {
+                item(key = "anime-left-off") {
+                    val matchedChapter = remember(allChapters, animeProgress.chapterNumber, animeProgress.chapterNumberLabel) {
+                        allChapters.firstOrNull { ch ->
+                            (ch.number != null && kotlin.math.abs(ch.number - animeProgress.chapterNumber) < 0.001) ||
+                                ch.numberLabel.equals(animeProgress.chapterNumberLabel, ignoreCase = true)
+                        }
+                    }
+                    val targetChapter = matchedChapter ?: MangaChapterMeta(
+                        id = "anime-end-${animeProgress.chapterNumberLabel}",
+                        number = animeProgress.chapterNumber,
+                        numberLabel = animeProgress.chapterNumberLabel,
+                        volumeKey = "all",
+                        volumeLabel = null,
+                        title = "Chapter ${animeProgress.chapterNumberLabel}",
+                        releaseDate = animeProgress.animeYear?.toString(),
+                        description = null,
+                        thumbnailUrl = cover,
+                    )
+                    WhereAnimeLeftOffPanel(
+                        progress = animeProgress,
+                        chapterTitle = matchedChapter?.title?.takeIf {
+                            it.isNotBlank() && !it.equals("Chapter ${animeProgress.chapterNumberLabel}", ignoreCase = true)
+                        },
+                        onClick = { onLaunchChapter(targetChapter, 0, progressEntry?.lastSourceId) },
+                        modifier = Modifier.padding(horizontal = side),
+                    )
                 }
             }
 
@@ -837,7 +899,6 @@ private fun MangaDetailsContent(
                                         onLaunchChapter(chapter, startPage, progressEntry?.lastSourceId)
                                     },
                                     onLongPress = { chapterForActions = chapter },
-                                    onToggleRead = { MangaProgressRepository.toggleChapterRead(manga, chapter) },
                                 )
                             }
                         }
@@ -870,7 +931,6 @@ private fun MangaDetailsContent(
                             onLaunchChapter(chapter, startPage, progressEntry?.lastSourceId)
                         },
                         onLongPress = { chapterForActions = chapter },
-                        onToggleRead = { MangaProgressRepository.toggleChapterRead(manga, chapter) },
                     )
                 }
             }
@@ -945,17 +1005,15 @@ private fun MangaDetailsContent(
                 }
             }
         }
-
-        },
-        overlay = {
-            FrostedBackButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .padding(top = topPadding)
-                    .padding(12.dp),
-            )
-        },
-    )
+        }
+        FrostedBackButton(
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = topPadding)
+                .padding(12.dp),
+        )
+    }
 
     val selectedActionChapter = chapterForActions
     if (selectedActionChapter != null) {
@@ -1090,6 +1148,104 @@ private fun PillRatingLogo(shortLabel: String, bg: Color) {
     }
 }
 
+@Composable
+private fun WhereAnimeLeftOffPanel(
+    progress: AnimeAdaptationProgress,
+    chapterTitle: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val glassActive = isLiquidGlassSupported()
+    val chapterLine = buildString {
+        append("Chapter ${progress.chapterNumberLabel}")
+        if (!chapterTitle.isNullOrBlank()) {
+            append(" • ")
+            append(chapterTitle)
+        }
+    }
+    val subtitleLine = buildString {
+        append(progress.animeTitle)
+        progress.animeYear?.let { append(" ($it)") }
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .then(
+                if (glassActive) {
+                    Modifier.ambientLiquidGlass(
+                        shape = shape,
+                        tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        blurRadius = 18.dp,
+                    )
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f), shape)
+                },
+            )
+            .nuvioCardDepth(
+                shape = shape,
+                surface = NuvioCardDepthSurface.EpisodeCards,
+                fallbackBorderAlpha = 0.14f,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "Where the Anime Left Off",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitleLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.72f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = chapterLine,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = "Open chapter",
+            tint = Color.White.copy(alpha = 0.72f),
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MangaChapterHorizontalCard(
@@ -1102,10 +1258,10 @@ internal fun MangaChapterHorizontalCard(
     isRead: Boolean = false,
     progressFraction: Float = 0f,
     onLongPress: (() -> Unit)? = null,
-    onToggleRead: (() -> Unit)? = null,
 ) {
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     val cardShape = RoundedCornerShape(cornerRadius)
+    val glassActive = isLiquidGlassSupported()
     val thumbUrl = chapter.thumbnailUrl?.takeIf { it.isNotBlank() } ?: fallbackCover?.takeIf { it.isNotBlank() }
     val badgeText = listOfNotNull(chapter.volumeLabel, "CH ${chapter.numberLabel}").joinToString(" ")
     val showProgress = progressFraction > 0f && !isRead
@@ -1115,11 +1271,17 @@ internal fun MangaChapterHorizontalCard(
             .width(cardWidth)
             .height(cardHeight)
             .clip(cardShape)
-            .ambientLiquidGlass(
-                shape = cardShape,
-                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                blurRadius = 18.dp,
+            .then(
+                if (glassActive) {
+                    Modifier.ambientLiquidGlass(
+                        shape = cardShape,
+                        tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        blurRadius = 18.dp,
+                    )
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, cardShape)
+                },
             )
             .nuvioCardDepth(
                 shape = cardShape,
@@ -1182,34 +1344,13 @@ internal fun MangaChapterHorizontalCard(
             )
         }
 
-        // Top-right read badge matching NuvioWatchedBadge
+        // Top-right read badge matching NuvioWatchedBadge (visual indicator only; long press card to toggle)
         if (isRead) {
             NuvioWatchedBadge(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .then(
-                        if (onToggleRead != null) Modifier.clickable(onClick = onToggleRead) else Modifier,
-                    ),
+                    .padding(10.dp),
             )
-        } else if (onToggleRead != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable(onClick = onToggleRead),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Visibility,
-                    contentDescription = "Mark as read",
-                    tint = Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(14.dp),
-                )
-            }
         }
 
         Column(
@@ -1289,10 +1430,10 @@ internal fun MangaChapterCard(
     isRead: Boolean = false,
     progressFraction: Float = 0f,
     onLongPress: (() -> Unit)? = null,
-    onToggleRead: (() -> Unit)? = null,
 ) {
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     val cardShape = RoundedCornerShape(cornerRadius)
+    val glassActive = isLiquidGlassSupported()
     val thumbUrl = chapter.thumbnailUrl?.takeIf { it.isNotBlank() } ?: fallbackCover?.takeIf { it.isNotBlank() }
     val badgeText = listOfNotNull(chapter.volumeLabel, "CH ${chapter.numberLabel}").joinToString(" ")
     val imageWidth = 120.dp
@@ -1303,11 +1444,17 @@ internal fun MangaChapterCard(
             .fillMaxWidth()
             .height(cardHeight)
             .clip(cardShape)
-            .ambientLiquidGlass(
-                shape = cardShape,
-                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                blurRadius = 18.dp,
+            .then(
+                if (glassActive) {
+                    Modifier.ambientLiquidGlass(
+                        shape = cardShape,
+                        tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        blurRadius = 18.dp,
+                    )
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, cardShape)
+                },
             )
             .nuvioCardDepth(
                 shape = cardShape,
@@ -1363,34 +1510,13 @@ internal fun MangaChapterCard(
                     )
                 }
 
-                // Top-right circular eye read badge matching NuvioWatchedBadge
+                // Top-right read badge matching NuvioWatchedBadge (visual indicator only; long press card to toggle)
                 if (isRead) {
                     NuvioWatchedBadge(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .then(
-                                if (onToggleRead != null) Modifier.clickable(onClick = onToggleRead) else Modifier,
-                            ),
+                            .padding(8.dp),
                     )
-                } else if (onToggleRead != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .clickable(onClick = onToggleRead),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = "Mark as read",
-                            tint = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
                 }
             }
 
