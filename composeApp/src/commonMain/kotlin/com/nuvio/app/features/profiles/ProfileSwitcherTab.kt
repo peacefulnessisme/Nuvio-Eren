@@ -843,6 +843,7 @@ fun ActiveProfileMiniAvatar(
     selected: Boolean,
     size: Int = 24,
     iconColorOverride: Color? = null,
+    borderColorOverride: Color? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     if (profile == null) {
@@ -863,7 +864,7 @@ fun ActiveProfileMiniAvatar(
         profileAvatarImageUrl(profile, avatarItem)
     }
 
-    val borderColor = if (selected) {
+    val borderColor = borderColorOverride ?: if (selected) {
         tokens.colors.borderSelected
     } else {
         avatarColor.copy(alpha = 0.5f)

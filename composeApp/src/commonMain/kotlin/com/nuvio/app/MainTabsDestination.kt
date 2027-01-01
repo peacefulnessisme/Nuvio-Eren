@@ -46,7 +46,6 @@ import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSwitcherTab
-import com.nuvio.app.features.profiles.parseHexColor
 import com.nuvio.app.features.settings.NavBarStyle
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.kyant.backdrop.Backdrop
@@ -301,10 +300,8 @@ private fun FloatingProfileCircleButton(
     val avatars by AvatarRepository.avatars.collectAsStateWithLifecycle()
     val tokens = MaterialTheme.nuvio
     val avatarSizeDp = size.value.toInt().coerceAtLeast(26)
-    val avatarColor = remember(profileState.activeProfile?.avatarColorHex) {
-        parseHexColor(profileState.activeProfile?.avatarColorHex ?: "#1E88E5")
-    }
     val ringWidth = tokens.borders.thin + NuvioTokens.Space.hairline
+    val profileOutlineColor = tokens.colors.accent
 
     FloatingNavigationCircleButton(
         size = size,
@@ -332,6 +329,7 @@ private fun FloatingProfileCircleButton(
                         selected = isSelected,
                         size = avatarSizeDp,
                         iconColorOverride = defaultIconColorOverride,
+                        borderColorOverride = profileOutlineColor,
                     )
                     // Keep the avatar ring fully visible inside the circular button clip.
                     Box(
@@ -340,11 +338,7 @@ private fun FloatingProfileCircleButton(
                             .padding(ringWidth / 2)
                             .border(
                                 width = ringWidth,
-                                color = if (isSelected) {
-                                    tokens.colors.borderSelected
-                                } else {
-                                    avatarColor.copy(alpha = 0.5f)
-                                },
+                                color = profileOutlineColor,
                                 shape = CircleShape,
                             ),
                     )
