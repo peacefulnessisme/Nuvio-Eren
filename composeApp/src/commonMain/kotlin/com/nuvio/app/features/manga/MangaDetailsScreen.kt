@@ -1292,11 +1292,6 @@ private fun WhereAnimeLeftOffPanel(
                     Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f), shape)
                 },
             )
-            .nuvioCardDepth(
-                shape = shape,
-                surface = NuvioCardDepthSurface.EpisodeCards,
-                fallbackBorderAlpha = 0.14f,
-            )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
