@@ -64,7 +64,6 @@ import com.nuvio.app.features.home.components.HomeSkeletonHero
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.HomeContinueWatchingSectionBottomPadding
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
-import com.nuvio.app.features.manga.MangaProgressRepository
 import com.nuvio.app.features.livetv.LiveTvSportsActions
 import com.nuvio.app.features.livetv.LiveTvSportsHomePosition
 import com.nuvio.app.features.livetv.LiveTvSportsHomeRow
@@ -189,10 +188,6 @@ fun HomeScreen(
     val watchProgressUiState by WatchProgressRepository.uiState.collectAsStateWithLifecycle()
     val effectiveWatchProgressSource = watchProgressUiState.source
     val cloudLibraryUiState by CloudLibraryRepository.uiState.collectAsStateWithLifecycle()
-    val mangaProgressMap by remember {
-        MangaProgressRepository.ensureLoaded()
-        MangaProgressRepository.state
-    }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     val trackingSettingsUiState by remember {
         TrackingSettingsRepository.ensureLoaded()
@@ -650,9 +645,8 @@ fun HomeScreen(
         continueWatchingPreferences.sortMode,
         cloudLibraryUiState,
         cwPosterPattern,
-        mangaProgressMap,
     ) {
-        val baseItems = buildHomeContinueWatchingItems(
+        buildHomeContinueWatchingItems(
             visibleEntries = visibleContinueWatchingEntries,
             cachedInProgressByProgressKey = cachedInProgressItems,
             nextUpItemsBySeries = (awaitingNextUpItems + effectivNextUpItems).withLibraryPremieres(libraryPremiereItems),
@@ -663,8 +657,6 @@ fun HomeScreen(
         ).withoutShownPremieres().let { items ->
             items.withCustomPosterUrls(cwPosterPattern)
         }
-        val mangaItems = MangaProgressRepository.toContinueWatchingItems(mangaProgressMap)
-        if (mangaItems.isEmpty()) baseItems else mangaItems + baseItems
     }
     SideEffect {
         shownContinueWatchingItems.items = allContinueWatchingItems

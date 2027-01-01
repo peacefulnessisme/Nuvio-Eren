@@ -258,6 +258,9 @@ internal fun AppTabHost(
                     modifier = Modifier.fillMaxSize(),
                     onMangaClick = actions.onMangaClick,
                     onExtensionsClick = actions.onMangaExtensionsClick,
+                    onContinueWatchingClick = actions.onContinueWatchingClick,
+                    onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
+                    continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
                 )
             }
 

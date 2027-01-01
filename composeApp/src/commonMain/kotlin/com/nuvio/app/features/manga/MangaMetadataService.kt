@@ -1,15 +1,20 @@
 package com.nuvio.app.features.manga
 
 import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.addons.httpPostJson
+import com.nuvio.app.features.addons.httpRequestRaw
+import kotlin.math.abs
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -53,7 +58,7 @@ object MangaMetadataService {
             val malDeferred = async { fetchMalRating(manga.idMal, searchTitle) }
             val kitsuDeferred = async { fetchKitsuRating(searchTitle) }
             val muDeferred = async { fetchMangaUpdatesInfo(manga, searchTitle) }
-            val logoDeferred = async { fetchLogoUrl(manga, searchTitle) }
+            val logoDeferred = async { fetchLogoUrl(manga, forceRefresh = forceRefresh) }
             val mdDeferred = async { fetchMangaDex(manga, searchTitle, fallbackCover) }
             val mihonDeferred = async { fetchBestMihonMatch(manga) }
 
@@ -285,80 +290,391 @@ object MangaMetadataService {
         return "$year-$mm-$dd"
     }
 
-    /**
-     * Fetches the official transparent title logo via Cinemeta/Metahub (same CDN used by
-     * the app's movie/series detail hero) when a close title match exists.
-     */
-    private suspend fun fetchLogoUrl(manga: MangaDetails, title: String): String? = safeFetch {
-        if (title.isBlank()) return@safeFetch null
-        val candidates = listOfNotNull(
-            manga.title.english?.takeIf { it.isNotBlank() },
-            manga.title.userPreferred.takeIf { it.isNotBlank() },
-            manga.title.romaji?.takeIf { it.isNotBlank() },
-        ).distinct()
-        val expected = candidates.map(::normalize).filter { it.isNotBlank() }.toSet()
+    private const val ANILIST_LOGO_CDN_BASE =
+        "https://cdn.jsdelivr.net/gh/AngeloSha/uchiyomi-title-logos@main"
+    private const val ANILIST_LOGO_RAW_BASE =
+        "https://raw.githubusercontent.com/AngeloSha/uchiyomi-title-logos/main"
 
-        val url = "https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeQuery(title)}.json"
-        val root = json.parseToJsonElement(httpGetText(url)) as? JsonObject ?: return@safeFetch null
-        val metas = (root["metas"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-        if (metas.isEmpty()) return@safeFetch null
+    private val logoCacheLock = Mutex()
+    private val logoCache = mutableMapOf<Int, String?>()
 
-        val match = metas.firstOrNull { meta ->
-            val name = meta.text("name")?.let(::normalize).orEmpty()
-            name.isNotBlank() && name in expected
-        } ?: metas.firstOrNull { meta ->
-            val name = meta.text("name")?.let(::normalize).orEmpty()
-            name.isNotBlank() && expected.any { name.startsWith(it) || it.startsWith(name) }
-        } ?: return@safeFetch null
+    private val anilistLogoIndexLock = Mutex()
+    private var anilistLogoIndex: Map<Int, String>? = null
 
-        val imdbId = match.text("id")?.takeIf { it.startsWith("tt") } ?: return@safeFetch null
-        "https://images.metahub.space/logo/medium/$imdbId/img"
-    }
+    private val adaptationCacheLock = Mutex()
+    private val adaptationCache = mutableMapOf<Int, List<MangaRelated>>()
 
-    private val heroLogoCacheLock = kotlinx.coroutines.sync.Mutex()
-    private val heroLogoCache = mutableMapOf<Int, String?>()
+    private val mudaeRequestLock = Mutex()
+
+    private data class MudaeSeries(
+        val id: String,
+        val name: String,
+        val aliases: List<String>,
+        val characters: Int,
+        val rank: Int,
+        val matchScore: Int = 0,
+    )
 
     /**
-     * Fast, cached official transparent title logo lookup for the Manga hero carousel.
-     * Uses Cinemeta/Metahub (same CDN as Home/Details heroes) and returns immediately on cache hits.
+     * Resolves the official title logo for a manga. The primary source is the Uchiyomi title-logo
+     * library (transparent WebP logos keyed by AniList id, served from jsDelivr with a GitHub raw
+     * fallback). When a manga is missing there, the logo of its anime adaptation is looked up on
+     * Cinemeta/Metahub using AniList relation metadata and the adaptation year, and finally the
+     * Mudae series database is searched by title as a fallback.
      */
-    suspend fun fetchHeroLogoUrl(manga: Manga): String? {
-        heroLogoCacheLock.withLock {
-            if (heroLogoCache.containsKey(manga.id)) return heroLogoCache[manga.id]
+    private suspend fun fetchLogoUrl(manga: MangaDetails, forceRefresh: Boolean): String? =
+        cachedOrFetchLogo(
+            mangaId = manga.id,
+            forceRefresh = forceRefresh,
+            title = manga.title,
+            synonyms = manga.synonyms,
+            relations = manga.relations,
+            fetchRelationsWhenMissing = false,
+        )
+
+    private suspend fun cachedOrFetchLogo(
+        mangaId: Int,
+        forceRefresh: Boolean,
+        title: MangaTitle,
+        synonyms: List<String>,
+        relations: MangaRelations?,
+        fetchRelationsWhenMissing: Boolean,
+    ): String? {
+        if (!forceRefresh) {
+            val (hasCached, cached) = logoCacheLock.withLock {
+                if (logoCache.containsKey(mangaId)) true to logoCache[mangaId] else false to null
+            }
+            if (hasCached) return cached
         }
-        val title = manga.title.english?.takeIf { it.isNotBlank() }
-            ?: manga.title.userPreferred.takeIf { it.isNotBlank() }
-            ?: manga.title.romaji.orEmpty()
-        if (title.isBlank()) return null
-        val url = safeFetch(timeoutMs = 3_500L) {
-            val candidates = listOfNotNull(
-                manga.title.english?.takeIf { it.isNotBlank() },
-                manga.title.userPreferred.takeIf { it.isNotBlank() },
-                manga.title.romaji?.takeIf { it.isNotBlank() },
-            ).distinct()
-            val expected = candidates.map(::normalize).filter { it.isNotBlank() }.toSet()
-            val searchUrl = "https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeQuery(title)}.json"
-            val root = json.parseToJsonElement(httpGetText(searchUrl)) as? JsonObject ?: return@safeFetch null
-            val metas = (root["metas"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-            if (metas.isEmpty()) return@safeFetch null
-            val match = metas.firstOrNull { meta ->
-                val name = meta.text("name")?.let(::normalize).orEmpty()
-                name.isNotBlank() && name in expected
-            } ?: metas.firstOrNull { meta ->
-                val name = meta.text("name")?.let(::normalize).orEmpty()
-                name.isNotBlank() && expected.any { name.startsWith(it) || it.startsWith(name) }
-            } ?: return@safeFetch null
-            val imdbId = match.text("id")?.takeIf { it.startsWith("tt") } ?: return@safeFetch null
-            "https://images.metahub.space/logo/medium/$imdbId/img"
+        val resolved = safeFetch(timeoutMs = 18_000L) {
+            resolveLogoUrl(mangaId, title, synonyms, relations, fetchRelationsWhenMissing)
         }
-        heroLogoCacheLock.withLock {
-            heroLogoCache[manga.id] = url
+        logoCacheLock.withLock {
+            logoCache[mangaId] = resolved
         }
-        return url
+        return resolved
     }
 
-    fun cachedHeroLogos(): Map<Int, String> =
-        heroLogoCache.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+    private suspend fun resolveLogoUrl(
+        mangaId: Int,
+        title: MangaTitle,
+        synonyms: List<String>,
+        relations: MangaRelations?,
+        fetchRelationsWhenMissing: Boolean,
+    ): String? {
+        fetchAniListLogoUrl(mangaId)?.let { return it }
+        val localAdaptations = animeAdaptations(relations)
+        val adaptations = if (localAdaptations.isNotEmpty()) {
+            localAdaptations
+        } else if (fetchRelationsWhenMissing) {
+            fetchAnimeAdaptationRelations(mangaId)
+        } else {
+            emptyList()
+        }
+        fetchCinemetaLogoForAdaptations(adaptations)?.let { return it }
+        return fetchMudaeLogoUrl(title, synonyms)
+    }
+
+    private suspend fun fetchAniListLogoUrl(mangaId: Int): String? {
+        if (mangaId <= 0) return null
+        return anilistLogoIndex()[mangaId]
+    }
+
+    private suspend fun anilistLogoIndex(): Map<Int, String> = anilistLogoIndexLock.withLock {
+        anilistLogoIndex?.let { return@withLock it }
+        val loaded = fetchAniListLogoIndex()
+        if (loaded != null && loaded.isNotEmpty()) {
+            anilistLogoIndex = loaded
+        }
+        loaded.orEmpty()
+    }
+
+    private suspend fun fetchAniListLogoIndex(): Map<Int, String>? {
+        val sources = listOf(
+            "$ANILIST_LOGO_CDN_BASE/index.json" to ANILIST_LOGO_CDN_BASE,
+            "$ANILIST_LOGO_RAW_BASE/index.json" to ANILIST_LOGO_RAW_BASE,
+        )
+        for ((indexUrl, baseUrl) in sources) {
+            val payload = safeFetch(timeoutMs = 8_000L) { httpGetText(indexUrl) } ?: continue
+            val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: continue
+            val parsed = buildMap {
+                root.forEach { (key, value) ->
+                    val id = key.toIntOrNull() ?: return@forEach
+                    val file = (value as? JsonObject)?.text("file")?.takeIf { it.isNotBlank() } ?: return@forEach
+                    put(id, "$baseUrl/${file.trimStart('/')}")
+                }
+            }
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return null
+    }
+
+    private fun animeAdaptations(relations: MangaRelations?): List<MangaRelated> {
+        val edges = relations?.edges.orEmpty()
+        val fromAdaptationEdges = edges.mapNotNull { edge ->
+            val node = edge.node ?: return@mapNotNull null
+            if (node.type != "ANIME" || node.isAdult) return@mapNotNull null
+            if (!edge.relationType.equals("ADAPTATION", ignoreCase = true)) return@mapNotNull null
+            node
+        }
+        val candidates = if (fromAdaptationEdges.isNotEmpty()) {
+            fromAdaptationEdges
+        } else {
+            edges.mapNotNull { it.node }.filter { it.type == "ANIME" && !it.isAdult }
+                .ifEmpty { relations?.nodes.orEmpty().filter { it.type == "ANIME" && !it.isAdult } }
+        }
+        fun formatPriority(format: String?): Int = when (format?.uppercase()) {
+            "TV" -> 5
+            "TV_SHORT" -> 4
+            "ONA" -> 3
+            "OVA" -> 2
+            "SPECIAL" -> 1
+            "MOVIE" -> 0
+            else -> 0
+        }
+        return candidates
+            .distinctBy { it.id }
+            .sortedWith(
+                compareByDescending<MangaRelated> { formatPriority(it.format) }
+                    .thenByDescending { it.episodes ?: 0 }
+                    .thenBy { it.startDate?.year ?: it.seasonYear ?: Int.MAX_VALUE }
+                    .thenBy { it.id },
+            )
+    }
+
+    private suspend fun fetchAnimeAdaptationRelations(mangaId: Int): List<MangaRelated> {
+        if (mangaId <= 0) return emptyList()
+        adaptationCacheLock.withLock { adaptationCache[mangaId] }?.let { return it }
+        val loaded = safeFetch(timeoutMs = 6_000L) {
+            val body = buildJsonObject {
+                put(
+                    "query",
+                    "query(\$id:Int){Media(id:\$id,type:MANGA){id relations{edges{relationType " +
+                        "node{id type isAdult format episodes seasonYear startDate{year} " +
+                        "title{userPreferred english romaji native}}}}}}",
+                )
+                put("variables", buildJsonObject { put("id", mangaId) })
+            }.toString()
+            val response = json.decodeFromString<MangaDetailsResponse>(
+                httpPostJson("https://graphql.anilist.co", body),
+            )
+            animeAdaptations(response.data?.media?.relations).ifEmpty { null }
+        } ?: return emptyList()
+        adaptationCacheLock.withLock { adaptationCache[mangaId] = loaded }
+        return loaded
+    }
+
+    private suspend fun fetchCinemetaLogoForAdaptations(adaptations: List<MangaRelated>): String? {
+        for (adaptation in adaptations) {
+            val year = adaptation.seasonYear ?: adaptation.startDate?.year
+            val titles = listOfNotNull(
+                adaptation.title.english,
+                adaptation.title.userPreferred,
+                adaptation.title.romaji,
+                adaptation.title.native,
+            ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (titles.isEmpty()) continue
+            val expected = titles.map(::normalize).filter { it.isNotBlank() }
+            val catalogType = if (adaptation.format.equals("MOVIE", ignoreCase = true)) "movie" else "series"
+            for (query in titles.take(3)) {
+                val logo = safeFetch(timeoutMs = 5_000L) {
+                    val url = "https://v3-cinemeta.strem.io/catalog/$catalogType/top/search=${encodeQuery(query)}.json"
+                    val root = json.parseToJsonElement(httpGetText(url)) as? JsonObject ?: return@safeFetch null
+                    val metas = (root["metas"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+                    val matched = metas.filter { meta ->
+                        val name = meta.text("name")?.let(::normalize).orEmpty()
+                        expected.any { target -> titlesMatch(name, target) }
+                    }
+                    val best = if (year != null) {
+                        matched.firstOrNull { meta ->
+                            metaReleaseYear(meta)?.let { abs(it - year) <= 1 } == true
+                        } ?: matched.singleOrNull()?.takeIf { metaReleaseYear(it) == null }
+                    } else {
+                        matched.firstOrNull()
+                    } ?: return@safeFetch null
+                    val imdbId = best.text("id")?.takeIf { it.startsWith("tt") } ?: return@safeFetch null
+                    val logoUrl = "https://images.metahub.space/logo/medium/$imdbId/img"
+                    if (httpExists(logoUrl)) logoUrl else null
+                }
+                if (logo != null) return logo
+            }
+        }
+        return null
+    }
+
+    private suspend fun httpExists(url: String): Boolean = try {
+        httpRequestRaw(
+            method = "HEAD",
+            url = url,
+            headers = mapOf("Accept" to "image/*"),
+            body = "",
+            maxResponseBodyBytes = 0,
+        ).status in 200..299
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+
+    private suspend fun fetchMudaeLogoUrl(title: MangaTitle, synonyms: List<String>): String? {
+        val variants = logoTitleVariants(title, synonyms)
+        if (variants.isEmpty()) return null
+        val targetVariants = variants.map(::normalizeTitle).filter { it.isNotBlank() }.toSet()
+        val candidates = linkedMapOf<String, MudaeSeries>()
+        for (query in variants.take(4)) {
+            val results = mudaeSearch(query)
+            var foundMatch = false
+            for (candidate in results) {
+                val score = mudaeMatchScore(candidate, targetVariants)
+                if (score <= 0) continue
+                foundMatch = true
+                val current = candidates[candidate.id]
+                if (current == null || score > current.matchScore) {
+                    candidates[candidate.id] = candidate.copy(matchScore = score)
+                }
+            }
+            if (foundMatch) break
+        }
+        if (candidates.isEmpty()) return null
+        val ranked = candidates.values.sortedWith(
+            compareByDescending<MudaeSeries> { it.matchScore }
+                .thenByDescending { it.characters }
+                .thenBy { it.rank },
+        )
+        for (candidate in ranked.take(2)) {
+            mudaeLogoForSeries(candidate.id, candidate.name)?.let { return it }
+        }
+        return null
+    }
+
+    private fun logoTitleVariants(title: MangaTitle, synonyms: List<String>): List<String> =
+        buildList {
+            listOfNotNull(title.english, title.romaji, title.userPreferred, title.native)
+                .forEach { add(it.trim()) }
+            synonyms.forEach { add(it.trim()) }
+        }
+            .filter { it.isNotBlank() }
+            .distinctBy { normalizeTitle(it) }
+            .filter { normalizeTitle(it).isNotBlank() }
+
+    private fun normalizeTitle(value: String): String = buildString {
+        var pendingSpace = false
+        for (ch in value.lowercase()) {
+            if (ch.isLetterOrDigit()) {
+                if (pendingSpace && !isEmpty()) append(' ')
+                append(ch)
+                pendingSpace = false
+            } else {
+                pendingSpace = true
+            }
+        }
+    }
+
+    private fun mudaeMatchScore(candidate: MudaeSeries, targetVariants: Set<String>): Int {
+        val normalizedName = normalizeTitle(candidate.name)
+        if (normalizedName.isNotEmpty() && normalizedName in targetVariants) return 2
+        for (alias in candidate.aliases) {
+            val normalizedAlias = normalizeTitle(alias)
+            if (normalizedAlias.isNotEmpty() && normalizedAlias in targetVariants) return 1
+        }
+        return 0
+    }
+
+    private suspend fun mudaeSearch(query: String): List<MudaeSeries> {
+        val payload = safeFetch(timeoutMs = 5_000L) {
+            mudaeGet(
+                "https://mudae.net/api/search?type=series&name=${encodeQuery(query)}&select=true&isBundle=false",
+                accept = "application/json",
+            )
+        } ?: return emptyList()
+        val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return emptyList()
+        val results = root["results"] as? JsonArray ?: return emptyList()
+        return results.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj.text("idSeries")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            MudaeSeries(
+                id = id,
+                name = obj.text("name").orEmpty(),
+                aliases = obj.text("aliases").orEmpty()
+                    .split('|')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() },
+                characters = obj.double("characters")?.toInt() ?: 0,
+                rank = obj.double("rank")?.toInt() ?: Int.MAX_VALUE,
+            )
+        }
+    }
+
+    private suspend fun mudaeLogoForSeries(id: String, name: String): String? {
+        val payload = safeFetch(timeoutMs = 6_000L) {
+            val slug = encodeQuery(name.ifBlank { "x" })
+            mudaeGet("https://mudae.net/series/$id/$slug", accept = "text/html")
+        } ?: return null
+        val logoTag = Regex("<div[^>]*\\bid=\"logo\"[^>]*>[\\s\\S]*?<img[^>]*\\bsrc=\"([^\"]+)\"")
+            .find(payload)
+            ?: Regex("<img[^>]*\\bclass=\"logo\"[^>]*\\bsrc=\"([^\"]+)\"").find(payload)
+        val src = logoTag?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (src.isBlank() || src.contains("none.png") || src.startsWith("data:")) return null
+        val absolute = if (src.startsWith("http://") || src.startsWith("https://")) {
+            src
+        } else {
+            "https://mudae.net/${src.trimStart('/')}"
+        }
+        return absolute
+            .replace("/img-opt/logo", "")
+            .replace(Regex("\\.webp(\\?.*)?$"), "")
+    }
+
+    private suspend fun mudaeGet(url: String, accept: String): String? = mudaeRequestLock.withLock {
+        delay(200L)
+        try {
+            httpGetTextWithHeaders(
+                url,
+                mapOf(
+                    "Accept" to accept,
+                    "User-Agent" to "Mozilla/5.0 (Linux; Android 14; Mobile)",
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun titlesMatch(candidate: String, expected: String): Boolean {
+        if (candidate.isBlank() || expected.isBlank()) return false
+        if (candidate == expected) return true
+        if (expected.length >= 5 && candidate.contains(expected)) return true
+        if (candidate.length >= 5 && expected.contains(candidate)) return true
+        val candidateTokens = candidate.split(' ').filter { it.length >= 2 }.toSet()
+        val expectedTokens = expected.split(' ').filter { it.length >= 2 }
+        if (candidateTokens.size >= 2 && expectedTokens.size >= 2) {
+            val common = expectedTokens.count { it in candidateTokens }
+            if (common >= 2 && common * 5 >= expectedTokens.size * 3) return true
+        }
+        return false
+    }
+
+    private fun metaReleaseYear(meta: JsonObject): Int? {
+        val raw = meta.text("releaseInfo")?.takeIf { it.isNotBlank() } ?: meta.text("year")
+        return Regex("(19|20)\\d{2}").find(raw.orEmpty())?.value?.toIntOrNull()
+    }
+
+    /**
+     * Fast, cached official title logo lookup for the Manga hero carousel. Returns immediately on
+     * cache hits, including cached misses, so a missing logo is not requested again in the session.
+     */
+    suspend fun fetchHeroLogoUrl(manga: Manga): String? = cachedOrFetchLogo(
+        mangaId = manga.id,
+        forceRefresh = false,
+        title = manga.title,
+        synonyms = manga.synonyms,
+        relations = null,
+        fetchRelationsWhenMissing = true,
+    )
+
+    fun cachedHeroLogos(): Map<Int, String?> = logoCache.toMap()
 
     private suspend fun fetchMalRating(idMal: Int?, title: String): MangaExternalRating? = safeFetch {
         val url = if (idMal != null && idMal > 0) {

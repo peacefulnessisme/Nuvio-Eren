@@ -48,16 +48,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.DisintegrationRequest
 import com.nuvio.app.core.ui.NuvioDropdownChip
 import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.NuvioPosterCard
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
+import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.components.HomeContinueWatchingSection
+import com.nuvio.app.features.home.components.HomeContinueWatchingSectionBottomPadding
 import com.nuvio.app.features.home.components.HomeHeroSection
+import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWidth
+import com.nuvio.app.features.home.components.rememberContinueWatchingLayout
+import com.nuvio.app.features.watchprogress.ContinueWatchingItem
+import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -92,6 +101,9 @@ fun MangaScreen(
     modifier: Modifier = Modifier,
     onMangaClick: (Manga) -> Unit = {},
     onExtensionsClick: () -> Unit = {},
+    onContinueWatchingClick: ((ContinueWatchingItem) -> Unit)? = null,
+    onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
+    continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -113,15 +125,24 @@ fun MangaScreen(
     var searchResults by remember { mutableStateOf<List<Manga>>(emptyList()) }
     var searchLoading by remember { mutableStateOf(false) }
     var searchFailed by remember { mutableStateOf(false) }
-    var heroLogos by remember { mutableStateOf(MangaMetadataService.cachedHeroLogos()) }
+    var heroLogos by remember { mutableStateOf<Map<Int, String?>>(MangaMetadataService.cachedHeroLogos()) }
     var didSnapHeroToTop by remember { mutableStateOf(false) }
 
     val homeSettings by HomeCatalogSettingsRepository.uiState.collectAsState()
+    val continueWatchingPreferences by ContinueWatchingPreferencesRepository.uiState.collectAsState()
+    val mangaProgressMap by MangaProgressRepository.state.collectAsState()
+    val watchProgressUiState by WatchProgressRepository.uiState.collectAsState()
+    val continueWatchingItems = remember(mangaProgressMap) {
+        MangaProgressRepository.toContinueWatchingItems(mangaProgressMap)
+    }
+    val continueWatchingListState = rememberLazyListState()
     val listState = rememberLazyListState()
     val isFiltering = genre != null || originFilter.isNotBlank() || sortFilter != "POPULARITY_DESC"
 
     LaunchedEffect(Unit) {
         HomeCatalogSettingsRepository.ensureLoaded()
+        ContinueWatchingPreferencesRepository.ensureLoaded()
+        MangaProgressRepository.ensureLoaded()
     }
 
     // Load Manga home rows progressively for fast initial render
@@ -187,10 +208,9 @@ fun MangaScreen(
         coroutineScope {
             missing.map { item ->
                 async {
-                    val logo = MangaMetadataService.fetchHeroLogoUrl(item)
-                    if (logo != null) item.id to logo else null
+                    item.id to MangaMetadataService.fetchHeroLogoUrl(item)
                 }
-            }.awaitAll().filterNotNull().let { resolved ->
+            }.awaitAll().toMap().let { resolved ->
                 if (resolved.isNotEmpty()) {
                     heroLogos = heroLogos + resolved
                 }
@@ -254,6 +274,9 @@ fun MangaScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val viewportHeight = maxHeight
+        val sectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value)
+        val posterCardStyle = rememberPosterCardStyleUiState()
+        val continueWatchingLayout = rememberContinueWatchingLayout(maxWidth.value, posterCardStyle)
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -276,6 +299,25 @@ fun MangaScreen(
                         onItemClick = { preview ->
                             heroMangaById[preview.id]?.let(onMangaClick)
                         },
+                    )
+                }
+            }
+
+            if (continueWatchingPreferences.isVisible && continueWatchingItems.isNotEmpty()) {
+                item(key = "manga-continue-watching", contentType = "continue-watching") {
+                    HomeContinueWatchingSection(
+                        items = continueWatchingItems,
+                        dataSourceKey = watchProgressUiState.source,
+                        style = continueWatchingPreferences.style,
+                        useEpisodeThumbnails = continueWatchingPreferences.useEpisodeThumbnails,
+                        blurNextUp = continueWatchingPreferences.blurNextUp,
+                        modifier = Modifier.padding(bottom = HomeContinueWatchingSectionBottomPadding),
+                        sectionPadding = sectionPadding,
+                        layout = continueWatchingLayout,
+                        listState = continueWatchingListState,
+                        onItemClick = onContinueWatchingClick,
+                        onItemLongPress = onContinueWatchingLongPress,
+                        disintegrationRequest = continueWatchingDisintegrationRequest,
                     )
                 }
             }

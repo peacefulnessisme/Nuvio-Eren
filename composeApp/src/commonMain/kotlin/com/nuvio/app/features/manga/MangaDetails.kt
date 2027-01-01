@@ -22,6 +22,7 @@ data class MangaDetails(
     val characters: MangaCharacters? = null,
     val relations: MangaRelations? = null,
     val recommendations: MangaRecommendations? = null,
+    val synonyms: List<String> = emptyList(),
 )
 
 @Serializable
@@ -134,7 +135,7 @@ private const val RELATED = "id type isAdult title{userPreferred english romaji 
 private const val RELATED_EDGE = "$RELATED format status episodes seasonYear idMal"
 
 internal const val DETAILS_QUERY = "query(\$id:Int){Media(id:\$id,type:MANGA){" +
-    "id idMal title{userPreferred english romaji native} coverImage{extraLarge large} bannerImage description(asHtml:false) " +
+    "id idMal synonyms title{userPreferred english romaji native} coverImage{extraLarge large} bannerImage description(asHtml:false) " +
     "format status chapters volumes averageScore meanScore startDate{year} genres " +
     "staff(sort:RELEVANCE,perPage:15){edges{role node{id name{full} image{large}}}} " +
     "characters(sort:[ROLE,RELEVANCE],perPage:20){nodes{id name{full} image{large}}} " +

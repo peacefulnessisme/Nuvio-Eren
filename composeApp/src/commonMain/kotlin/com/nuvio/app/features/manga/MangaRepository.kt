@@ -34,6 +34,7 @@ data class Manga(
     val status: String? = null,
     val averageScore: Int? = null,
     val genres: List<String> = emptyList(),
+    val synonyms: List<String> = emptyList(),
 )
 
 @Serializable
@@ -50,7 +51,7 @@ data class MangaCatalogDef(
 
 object MangaRepository {
     private const val URL = "https://graphql.anilist.co"
-    private const val FIELDS = "media(type:MANGA,isAdult:false,%s){id title{userPreferred english romaji} coverImage{large extraLarge} bannerImage description(asHtml:false) status averageScore genres startDate{year}}"
+    private const val FIELDS = "media(type:MANGA,isAdult:false,%s){id synonyms title{userPreferred english romaji} coverImage{large extraLarge} bannerImage description(asHtml:false) status averageScore genres startDate{year}}"
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     private val lock = Mutex()
