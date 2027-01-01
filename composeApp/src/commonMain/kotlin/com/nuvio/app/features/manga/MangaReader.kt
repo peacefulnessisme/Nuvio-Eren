@@ -424,7 +424,7 @@ private fun ChapterReader(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
-                        .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFillStrong, strongBorder = true)
+                        .chapterGlass(RoundedCornerShape(50))
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -500,7 +500,7 @@ private fun ChapterReader(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFillStrong, strongBorder = true)
+                        .chapterGlass(RoundedCornerShape(50))
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -559,7 +559,7 @@ private fun ChapterReader(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = bottomInset + 12.dp)
-                    .frostedGlass(shape = RoundedCornerShape(50), fill = MangaGlass.GlassFill, blurRadius = 12.dp)
+                    .chapterGlass(RoundedCornerShape(50))
                     .padding(horizontal = 14.dp, vertical = 5.dp),
             ) {
                 Text(

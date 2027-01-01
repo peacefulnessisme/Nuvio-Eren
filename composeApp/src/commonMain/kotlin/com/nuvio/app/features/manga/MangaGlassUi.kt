@@ -95,6 +95,36 @@ internal fun Modifier.frostedGlass(
 }
 
 /**
+ * The exact glass surface of the chapter list cards: Kyant backdrop with vibrancy, edge highlight
+ * and lens refraction over the live backdrop, 18.dp blur, surfaceVariant tint at 45%, plus the
+ * hairline white rim. Reused by the reader controls so they read as the same glass.
+ */
+internal fun Modifier.chapterGlass(
+    shape: Shape,
+    rim: Boolean = true,
+): Modifier = composed {
+    val tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    clip(shape)
+        .ambientLiquidGlass(
+            shape = shape,
+            tint = tint,
+            fallback = tint,
+            blurRadius = 18.dp,
+        )
+        .let { surface ->
+            if (rim) {
+                surface.border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = 0.1f),
+                    shape = shape,
+                )
+            } else {
+                surface
+            }
+        }
+}
+
+/**
  * Captures [background] into a [com.nuvio.app.core.ui.glass.NuvioBackdrop] and exposes it to
  * [overlay] via [LocalLiquidGlassBackdrop] so all floating glass controls refract live content.
  */
@@ -150,7 +180,7 @@ internal fun FrostedCircleButton(
                 .clickable(enabled = enabled, onClick = onClick)
         } else {
             base
-                .frostedGlass(shape = CircleShape, fill = bg, strongBorder = enabled, blurRadius = 10.dp)
+                .chapterGlass(CircleShape)
                 .clickable(enabled = enabled, onClick = onClick)
         },
         contentAlignment = Alignment.Center,

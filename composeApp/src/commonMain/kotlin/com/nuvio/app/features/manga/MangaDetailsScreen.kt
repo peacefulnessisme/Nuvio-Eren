@@ -1554,28 +1554,12 @@ internal fun MangaChapterCard(
             .clip(cardShape)
             .then(
                 if (useEpisodeCardStyle) {
-                    Modifier
-                        .ambientLiquidGlass(
-                            shape = cardShape,
-                            tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            blurRadius = 18.dp,
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = 0.1f),
-                            shape = cardShape,
-                        )
+                    Modifier.chapterGlass(cardShape)
                 } else {
                     Modifier
                         .then(
                             if (glassActive) {
-                                Modifier.ambientLiquidGlass(
-                                    shape = cardShape,
-                                    tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                    fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                    blurRadius = 18.dp,
-                                )
+                                Modifier.chapterGlass(cardShape, rim = false)
                             } else {
                                 Modifier.background(MaterialTheme.colorScheme.surfaceVariant, cardShape)
                             },
