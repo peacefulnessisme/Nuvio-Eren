@@ -83,9 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import androidx.compose.runtime.derivedStateOf
 import com.nuvio.app.core.ui.ArtworkBackdrop
-import com.nuvio.app.core.ui.featherArtwork
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
@@ -478,48 +476,28 @@ private fun MangaDetailsContent(
         )
     }
 
-    val cinematicBackdropEnabled = metaSettings.backgroundMode == MetaScreenBackgroundMode.Cinematic &&
+    val backgroundMode = metaSettings.backgroundMode
+    val cinematicBackdropEnabled = backgroundMode == MetaScreenBackgroundMode.Cinematic &&
         !heroImage.isNullOrBlank()
+    val cinematicGlassEnabled = backgroundMode == MetaScreenBackgroundMode.Cinematic
     val cinematicArtworkBackdrop = rememberNuvioBackdrop()
     val cinematicBackdrop = rememberArtworkBackdrop(
         imageUrl = heroImage.takeIf { cinematicBackdropEnabled },
         enabled = cinematicBackdropEnabled,
     )
-    val glassEnabled = cinematicBackdropEnabled && isLiquidGlassSupported()
-    val cinematicBlurProgress by remember(listState) {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) {
-                1f
-            } else {
-                (listState.firstVisibleItemScrollOffset / 420f).coerceIn(0f, 1f)
-            }
-        }
-    }
 
     Box(Modifier.fillMaxSize().background(background)) {
         if (cinematicBackdropEnabled) {
+            // Mirrors the original detail page cinematic background
+            // (MetaDetailsScreen.kt, MetaScreenBackgroundMode.Cinematic branch).
             ArtworkBackdrop(
                 image = cinematicBackdrop,
-                modifier = Modifier
-                    .nuvioBackdropSource(cinematicArtworkBackdrop),
-                scrim = Brush.verticalGradient(
-                    colors = listOf(
-                        background.copy(alpha = 0.08f + 0.28f * cinematicBlurProgress),
-                        background.copy(alpha = 0.22f + 0.24f * cinematicBlurProgress),
-                        background.copy(alpha = 0.42f + 0.16f * cinematicBlurProgress),
-                    ),
-                ),
-            )
-            // Keep the crisp unblurred hero edge hidden at scroll 0 and progressively reveal
-            // the blurred backdrop as the user scrolls down the detail page.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(background.copy(alpha = (1f - cinematicBlurProgress) * 0.22f)),
+                modifier = Modifier.nuvioBackdropSource(cinematicArtworkBackdrop),
+                scrim = SolidColor(MaterialTheme.colorScheme.background.copy(alpha = 0.36f)),
             )
         }
         CompositionLocalProvider(
-            LocalLiquidGlassBackdrop provides if (glassEnabled) cinematicArtworkBackdrop else null,
+            LocalLiquidGlassBackdrop provides if (cinematicGlassEnabled) cinematicArtworkBackdrop else null,
         ) {
             LazyColumn(
                 state = listState,
@@ -536,9 +514,7 @@ private fun MangaDetailsContent(
                             AsyncImage(
                                 model = heroImage,
                                 contentDescription = manga.title.userPreferred,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(if (cinematicBackdropEnabled) Modifier.featherArtwork() else Modifier),
+                                modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
                                 alignment = Alignment.TopCenter,
                             )
@@ -549,12 +525,8 @@ private fun MangaDetailsContent(
                                     colors = listOf(
                                         Color.Black.copy(alpha = 0.28f),
                                         Color.Transparent,
-                                        if (cinematicBackdropEnabled) {
-                                            background.copy(alpha = 0.28f + 0.24f * cinematicBlurProgress)
-                                        } else {
-                                            background.copy(alpha = 0.72f)
-                                        },
-                                        if (cinematicBackdropEnabled) Color.Transparent else background,
+                                        background.copy(alpha = 0.72f),
+                                        background,
                                     ),
                                 ),
                             ),
