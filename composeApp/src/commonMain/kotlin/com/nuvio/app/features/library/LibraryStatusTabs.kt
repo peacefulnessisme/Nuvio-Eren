@@ -47,7 +47,7 @@ internal fun TrackingListStatus.localizedTitle(): String =
         },
     )
 
-internal fun TrackingListStatus.mangaTitleResource: StringResource
+internal val TrackingListStatus.mangaTitleResource: StringResource
     get() = when (this) {
         TrackingListStatus.WATCHING -> Res.string.library_manga_reading
         TrackingListStatus.PLAN_TO_WATCH -> Res.string.library_manga_plan_to_read

@@ -1135,6 +1135,7 @@ object WatchedRepository {
                         profileId = profileId,
                         operationGeneration = operationGeneration,
                         items = items.filterNot { isMangaContent(it.type, it.id) },
+                    )
                 }
             }.onFailure { e ->
                 log.e(e) { "Failed to push watched items" }
@@ -1432,6 +1433,8 @@ internal data class WatchedSnapshotMerge(
 
 internal fun watchedSyncItems(items: Collection<WatchedItem>): List<WatchedItem> =
     items.filterNot { isMangaContent(it.type, it.id) }
+
+internal fun mergeWatchedSnapshot(
     serverItems: Collection<WatchedItem>,
     localItems: Collection<WatchedItem>,
     dirtyKeys: Set<String>,

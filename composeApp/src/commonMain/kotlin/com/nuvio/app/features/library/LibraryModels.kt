@@ -6,6 +6,7 @@ import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.manga.MangaContentType
 import com.nuvio.app.features.manga.MangaIdentity
 import com.nuvio.app.features.manga.encodeMangaIdentity
+import com.nuvio.app.features.manga.isManga
 import com.nuvio.app.features.manga.mangaIdentity
 import com.nuvio.app.features.manga.mangaIdentityForId
 import com.nuvio.app.features.manga.parseMangaIdentity

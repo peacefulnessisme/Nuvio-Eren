@@ -11,7 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.onGloballyPositioned
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -341,12 +341,12 @@ private fun MangaDetailsContent(
         LibraryRepository.ensureLoaded()
         WatchedRepository.ensureLoaded()
     }
-    val progressEntry?.sourceBinding() = remember(sourceBinding, progressEntry?.lastSourceId, progressEntry?.lastSourceUrl) {
+    val effectiveSourceBinding = remember(sourceBinding, progressEntry?.lastSourceId, progressEntry?.lastSourceUrl) {
         sourceBinding?.let { validMangaSourceBinding(it.sourceId, it.sourceMangaUrl) }
             ?: progressEntry?.sourceBinding()
     }
-    val mangaIdentity = remember(manga.id, progressEntry?.sourceBinding()) {
-        MangaIdentity(mangaId = manga.id, sourceBinding = progressEntry?.sourceBinding())
+    val mangaIdentity = remember(manga.id, effectiveSourceBinding) {
+        MangaIdentity(mangaId = manga.id, sourceBinding = effectiveSourceBinding)
     }
     val mangaDisplayName = manga.title.english?.takeIf { it.isNotBlank() }
         ?: manga.title.userPreferred.takeIf { it.isNotBlank() }
@@ -862,7 +862,7 @@ private fun MangaDetailsContent(
                             onLaunchChapter(
                                 readingButtonChapter,
                                 readingButtonPage,
-                                progressEntry?.sourceBinding(),
+                                effectiveSourceBinding,
                             )
                         },
                         shape = RoundedCornerShape(50),
@@ -1042,7 +1042,7 @@ private fun MangaDetailsContent(
                         chapterTitle = matchedChapter?.title?.takeIf {
                             it.isNotBlank() && !it.equals("Chapter ${animeProgress.chapterNumberLabel}", ignoreCase = true)
                         },
-                        onClick = { onLaunchChapter(targetChapter, 0, progressEntry?.sourceBinding()) },
+                        onClick = { onLaunchChapter(targetChapter, 0, effectiveSourceBinding) },
                         modifier = Modifier.padding(horizontal = side),
                     )
                 }
@@ -1229,7 +1229,7 @@ private fun MangaDetailsContent(
                                         } else {
                                             0
                                         }
-                                        onLaunchChapter(chapter, startPage, progressEntry?.sourceBinding())
+                                        onLaunchChapter(chapter, startPage, effectiveSourceBinding)
                                     },
                                     onLongPress = { chapterForActions = chapter },
                                 )
@@ -1261,7 +1261,7 @@ private fun MangaDetailsContent(
                             } else {
                                 0
                             }
-                            onLaunchChapter(chapter, startPage, progressEntry?.sourceBinding())
+                            onLaunchChapter(chapter, startPage, effectiveSourceBinding)
                         },
                         onLongPress = { chapterForActions = chapter },
                     )

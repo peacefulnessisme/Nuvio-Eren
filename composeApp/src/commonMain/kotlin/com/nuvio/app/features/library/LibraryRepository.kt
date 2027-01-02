@@ -782,12 +782,10 @@ object LibraryRepository {
                     val deleteKeys = snapshot.pendingDeleteKeys.filterNot { key ->
                         isLocalOnlySyncTarget(key.contentId, key.contentType)
                     }
-                    if (upsertItems.isEmpty() && deleteKeys.isEmpty()) {
-                        localState.markPushCompleted(snapshot)?.let(::persist)
-                        return
+                    if (upsertItems.isNotEmpty() || deleteKeys.isNotEmpty()) {
+                        syncAdapter.pushItems(profileId, upsertItems)
+                        syncAdapter.deleteItems(profileId, deleteKeys)
                     }
-                    syncAdapter.pushItems(profileId, upsertItems)
-                    syncAdapter.deleteItems(profileId, deleteKeys)
                     localState.markPushCompleted(snapshot)?.let(::persist)
                     log.i {
                         "Library delta push completed profile=$profileId " +
