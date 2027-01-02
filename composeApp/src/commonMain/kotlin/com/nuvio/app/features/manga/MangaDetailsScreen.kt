@@ -105,7 +105,6 @@ import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaPerson
-import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.components.DetailCastSection
 import com.nuvio.app.features.details.components.ExpandableDescription
@@ -476,10 +475,10 @@ private fun MangaDetailsContent(
         )
     }
 
-    val backgroundMode = metaSettings.backgroundMode
-    val cinematicBackdropEnabled = backgroundMode == MetaScreenBackgroundMode.Cinematic &&
-        !heroImage.isNullOrBlank()
-    val cinematicGlassEnabled = backgroundMode == MetaScreenBackgroundMode.Cinematic
+    // The manga detail page always uses Nuvio's original Cinematic backdrop rendering
+    // (MetaDetailsScreen.kt, MetaScreenBackgroundMode.Cinematic branch), independently
+    // of the user's detail-page background mode setting.
+    val cinematicBackdropEnabled = !heroImage.isNullOrBlank()
     val cinematicArtworkBackdrop = rememberNuvioBackdrop()
     val cinematicBackdrop = rememberArtworkBackdrop(
         imageUrl = heroImage.takeIf { cinematicBackdropEnabled },
@@ -497,7 +496,7 @@ private fun MangaDetailsContent(
             )
         }
         CompositionLocalProvider(
-            LocalLiquidGlassBackdrop provides if (cinematicGlassEnabled) cinematicArtworkBackdrop else null,
+            LocalLiquidGlassBackdrop provides cinematicArtworkBackdrop,
         ) {
             LazyColumn(
                 state = listState,
@@ -985,7 +984,6 @@ private fun MangaDetailsContent(
                         fallbackCover = cover,
                         isRead = isRead,
                         progressFraction = chProgress,
-                        useEpisodeCardStyle = !cinematicBackdropEnabled,
                         modifier = Modifier.padding(horizontal = side),
                         onClick = {
                             val startPage = if (
