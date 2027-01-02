@@ -582,6 +582,7 @@ private fun MangaDetailsContent(
             val bandHeightDp = fadeInDp + fadeOutDp
             val fadeInPx = with(density) { fadeInDp.toPx() }
             val bandHeightPx = with(density) { bandHeightDp.toPx() }
+            val blendBottomPx = heroBottomPx - outerBoxTopPx
             val blendBrush = remember(blendColor, fadeInPx, bandHeightPx) {
                 mangaHeroBlendBrush(blendColor, fadeInPx / bandHeightPx)
             }
@@ -590,7 +591,7 @@ private fun MangaDetailsContent(
                     .fillMaxWidth()
                     .height(bandHeightDp)
                     .graphicsLayer {
-                        translationY = heroBottomPx - outerBoxTopPx - fadeInPx
+                        translationY = blendBottomPx - fadeInPx
                     }
                     .background(blendBrush),
             )
