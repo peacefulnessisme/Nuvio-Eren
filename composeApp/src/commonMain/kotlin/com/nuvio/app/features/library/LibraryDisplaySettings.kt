@@ -324,7 +324,7 @@ internal fun buildLibraryVerticalProjection(
     )
 }
 
-private val LibraryTypeOrder = listOf("movie", "series", "tv", "show", "anime")
+private val LibraryTypeOrder = listOf("movie", "series", "tv", "show", "anime", "manga")
 
 private fun LibraryItem.hasLibraryGenre(genre: String): Boolean =
     genres.any { it.trim().equals(genre, ignoreCase = true) }

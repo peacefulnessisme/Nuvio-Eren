@@ -62,9 +62,16 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.manga.MangaContentType
 import com.nuvio.app.features.manga.MangaDetailsScreen
 import com.nuvio.app.features.manga.MangaExtensionsScreen
 import com.nuvio.app.features.manga.MangaProgressRepository
+import com.nuvio.app.features.manga.isManga
+import com.nuvio.app.features.manga.isMangaRead
+import com.nuvio.app.features.manga.mangaIdentity
+import com.nuvio.app.features.manga.sourceBinding
+import com.nuvio.app.features.manga.toggleMangaRead
+import com.nuvio.app.features.manga.toMangaIdentity
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.sideInsetNavEntry
 import com.nuvio.app.navigation.posterNavigationEntry
@@ -1427,9 +1434,23 @@ internal fun MainAppContent(
         }
 
         val openLibraryItem: (LibraryItem) -> Unit = { item ->
-            navController.navigate(
-                DetailRoute(type = item.type, id = item.id, title = item.name),
-            )
+            val mangaIdentity = item.mangaIdentity
+            if (item.isManga && mangaIdentity != null) {
+                navController.navigate(
+                    MangaDetailRoute(
+                        mangaId = mangaIdentity.mangaId,
+                        title = item.name,
+                        sourceId = mangaIdentity.sourceBinding?.sourceId,
+                        sourceMangaUrl = mangaIdentity.sourceBinding?.sourceMangaUrl,
+                    ),
+                ) {
+                    launchSingleTop = true
+                }
+            } else {
+                navController.navigate(
+                    DetailRoute(type = item.type, id = item.id, title = item.name),
+                )
+            }
         }
 
         val openLibraryCalendarEpisode: (LibraryItem, Int?, Int?) -> Unit = { item, season, episode ->
@@ -1490,7 +1511,16 @@ internal fun MainAppContent(
                 if (startFromBeginning) {
                     MangaProgressRepository.resetCurrentChapterProgress(mangaId)
                 }
-                navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title, autoResume = true)) {
+                val binding = MangaProgressRepository.entryFor(mangaId)?.sourceBinding()
+                navController.navigate(
+                    MangaDetailRoute(
+                        mangaId = mangaId,
+                        title = item.title,
+                        autoResume = true,
+                        sourceId = binding?.sourceId,
+                        sourceMangaUrl = binding?.sourceMangaUrl,
+                    ),
+                ) {
                     launchSingleTop = true
                 }
             } else if (item.isCloudLibraryContinueWatchingItem()) {
@@ -1559,7 +1589,16 @@ internal fun MainAppContent(
         val onContinueWatchingClick: (ContinueWatchingItem) -> Unit = { item ->
             val mangaId = MangaProgressRepository.mangaIdFromItem(item)
             if (mangaId != null) {
-                navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title, autoResume = true)) {
+                val binding = MangaProgressRepository.entryFor(mangaId)?.sourceBinding()
+                navController.navigate(
+                    MangaDetailRoute(
+                        mangaId = mangaId,
+                        title = item.title,
+                        autoResume = true,
+                        sourceId = binding?.sourceId,
+                        sourceMangaUrl = binding?.sourceMangaUrl,
+                    ),
+                ) {
                     launchSingleTop = true
                 }
             } else if (
@@ -2287,6 +2326,10 @@ internal fun MainAppContent(
                     MangaDetailsScreen(
                         mangaId = route.mangaId,
                         autoResume = route.autoResume,
+                        sourceBinding = com.nuvio.app.features.manga.validMangaSourceBinding(
+                            route.sourceId,
+                            route.sourceMangaUrl,
+                        ),
                         onBack = rememberGuardedPopBackStack(navController, route),
                         onMangaClick = { manga ->
                             navController.navigate(
@@ -2368,12 +2411,18 @@ internal fun MainAppContent(
             selectedPosterActionTarget?.let { posterActionTarget ->
                 key(posterActionTarget) {
                     val preview = posterActionTarget.preview
+                    val mangaIdentity = posterActionTarget.libraryItem?.mangaIdentity ?: preview.toMangaIdentity()
+                    val isMangaPoster = mangaIdentity != null
                     val isSaved = LibraryRepository.isSaved(preview.id, preview.type)
-                    val isWatched = WatchingState.isPosterWatched(
-                        watchedKeys = watchedUiState.watchedKeys,
-                        item = preview,
-                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                    )
+                    val isWatched = if (isMangaPoster && mangaIdentity != null) {
+                        isMangaRead(mangaIdentity, watchedUiState.watchedKeys)
+                    } else {
+                        WatchingState.isPosterWatched(
+                            watchedKeys = watchedUiState.watchedKeys,
+                            item = preview,
+                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                        )
+                    }
                     val removesFromLibrary = isSaved
                     val libraryItem = posterActionTarget.libraryItem
                         ?: preview.toLibraryItem(savedAtEpochMs = 0L)
@@ -2476,7 +2525,11 @@ internal fun MainAppContent(
                                             if (removesFromLibrary) {
                                                 animationKey?.let(libraryDisintegrationRequests::arm)
                                             }
-                                            LibraryRepository.remove(libraryItem.id)
+                                            if (mangaIdentity != null) {
+                                                LibraryRepository.remove(libraryItem.id, libraryItem.type)
+                                            } else {
+                                                LibraryRepository.remove(libraryItem.id)
+                                            }
                                         }
                                     } else {
                                         coroutineScope.launch {
@@ -2523,8 +2576,16 @@ internal fun MainAppContent(
                                     stringResource(Res.string.hero_mark_watched)
                                 },
                                 onSelected = {
-                                    coroutineScope.launch {
-                                        WatchingActions.togglePosterWatched(preview)
+                                    if (mangaIdentity != null) {
+                                        toggleMangaRead(
+                                            identity = mangaIdentity,
+                                            name = preview.name,
+                                            poster = preview.poster,
+                                        )
+                                    } else {
+                                        coroutineScope.launch {
+                                            WatchingActions.togglePosterWatched(preview)
+                                        }
                                     }
                                 },
                             ),
@@ -2563,7 +2624,15 @@ internal fun MainAppContent(
                                             onSelected = {
                                                 val mangaId = MangaProgressRepository.mangaIdFromItem(item)
                                                 if (mangaId != null) {
-                                                    navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title)) {
+                                                    val binding = MangaProgressRepository.entryFor(mangaId)?.sourceBinding()
+                                                    navController.navigate(
+                                                        MangaDetailRoute(
+                                                            mangaId = mangaId,
+                                                            title = item.title,
+                                                            sourceId = binding?.sourceId,
+                                                            sourceMangaUrl = binding?.sourceMangaUrl,
+                                                        ),
+                                                    ) {
                                                         launchSingleTop = true
                                                     }
                                                 } else {
@@ -2629,7 +2698,15 @@ internal fun MainAppContent(
                     selectedContinueWatchingForActions?.let { item ->
                         val mangaId = MangaProgressRepository.mangaIdFromItem(item)
                         if (mangaId != null) {
-                            navController.navigate(MangaDetailRoute(mangaId = mangaId, title = item.title)) {
+                            val binding = MangaProgressRepository.entryFor(mangaId)?.sourceBinding()
+                            navController.navigate(
+                                MangaDetailRoute(
+                                    mangaId = mangaId,
+                                    title = item.title,
+                                    sourceId = binding?.sourceId,
+                                    sourceMangaUrl = binding?.sourceMangaUrl,
+                                ),
+                            ) {
                                 launchSingleTop = true
                             }
                         } else {

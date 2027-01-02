@@ -3,6 +3,10 @@ package com.nuvio.app.features.library
 import com.nuvio.app.features.library.sync.LibraryDeltaEvent
 import com.nuvio.app.features.library.sync.LibrarySyncKey
 import com.nuvio.app.features.library.sync.toLibrarySyncKey
+import com.nuvio.app.features.manga.MangaContentType
+import com.nuvio.app.features.manga.canonicalMangaIdentityId
+import com.nuvio.app.features.manga.mangaIdentity
+import com.nuvio.app.features.manga.mangaIdentityForId
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Job
@@ -167,15 +171,20 @@ internal class LibraryLocalState {
         if (activeProfileId != token.profileId || !isCurrentLocked(token)) {
             return@synchronized null
         }
-        itemsById = items.associateByTo(mutableMapOf()) { libraryItemKey(it.id, it.type) }
+        val normalizedItems = normalizeLibraryItems(items)
+        itemsById = normalizedItems.associateByTo(mutableMapOf()) { libraryItemKey(it.id, it.type) }
         this.deltaCursorEventId = deltaCursorEventId.coerceAtLeast(0L)
         this.deltaInitialized = deltaInitialized
         this.snapshotVersion = snapshotVersion
-        pendingUpsertKeysByKey = pendingUpsertKeys
-            .associateByTo(mutableMapOf()) { libraryItemKey(it.contentId, it.contentType) }
+        val pendingUpserts = pendingUpsertKeys
+            .mapNotNull { key -> key.normalizedSyncKey().takeIf(::isSyncableLibrarySyncKey) }
+            .associateBy { libraryItemKey(it.contentId, it.contentType) }
+        val pendingDeletes = pendingDeleteKeys
+            .mapNotNull { key -> key.normalizedSyncKey().takeIf(::isSyncableLibrarySyncKey) }
+            .associateBy { libraryItemKey(it.contentId, it.contentType) }
+        pendingUpsertKeysByKey = pendingUpserts.filterToExistingItems(itemsById)
+        pendingDeleteKeysByKey = pendingDeletes
             .filterToExistingItems(itemsById)
-        pendingDeleteKeysByKey = pendingDeleteKeys
-            .associateByTo(mutableMapOf()) { libraryItemKey(it.contentId, it.contentType) }
             .apply { pendingUpsertKeysByKey.keys.forEach(::remove) }
         pendingDeleteKeysByKey.keys.forEach(itemsById::remove)
         hasLoaded = true
@@ -266,9 +275,27 @@ internal class LibraryLocalState {
     }
 
     fun upsert(item: LibraryItem): LibraryLocalSnapshot = synchronized(lock) {
-        val key = libraryItemKey(item.id, item.type)
-        itemsById[key] = item.withLocalStatus(itemsById[key])
-        pendingUpsertKeysByKey[key] = item.toLibrarySyncKey()
+        val normalizedItem = normalizeLibraryItem(item)
+        val key = libraryItemKey(normalizedItem.id, normalizedItem.type)
+        val matching = findMatchingEntryLocked(normalizedItem)
+        val previousKey = matching?.first
+        val previous = matching?.second
+        if (previousKey != null && previousKey != key) {
+            itemsById.remove(previousKey)
+            pendingUpsertKeysByKey.remove(previousKey)
+            pendingDeleteKeysByKey.remove(previousKey)
+        }
+        val mergedItem = if (previous != null && previousKey != key && normalizedItem.savedAtEpochMs <= 0L) {
+            normalizedItem.copy(savedAtEpochMs = previous.savedAtEpochMs)
+        } else {
+            normalizedItem
+        }
+        itemsById[key] = mergedItem.withLocalStatus(previous ?: itemsById[key])
+        if (isSyncableLibraryItem(mergedItem)) {
+            pendingUpsertKeysByKey[key] = mergedItem.toLibrarySyncKey()
+        } else {
+            pendingUpsertKeysByKey.remove(key)
+        }
         pendingDeleteKeysByKey.remove(key)
         revision += 1L
         contentRevision += 1L
@@ -276,15 +303,26 @@ internal class LibraryLocalState {
     }
 
     fun toggle(item: LibraryItem): LibraryLocalToggleResult = synchronized(lock) {
-        val key = libraryItemKey(item.id, item.type)
+        val normalizedItem = normalizeLibraryItem(item)
+        val matching = findMatchingEntryLocked(normalizedItem)
+        val key = matching?.first ?: libraryItemKey(normalizedItem.id, normalizedItem.type)
         val removedItem = itemsById.remove(key)
         val isSaved = if (removedItem != null) {
             pendingUpsertKeysByKey.remove(key)
-            pendingDeleteKeysByKey[key] = removedItem.toLibrarySyncKey()
+            if (isSyncableLibraryItem(removedItem)) {
+                pendingDeleteKeysByKey[key] = removedItem.toLibrarySyncKey()
+            } else {
+                pendingDeleteKeysByKey.remove(key)
+            }
             false
         } else {
-            itemsById[key] = item.withLocalStatus(existing = null)
-            pendingUpsertKeysByKey[key] = item.toLibrarySyncKey()
+            val savedItem = normalizedItem.withLocalStatus(existing = null)
+            itemsById[key] = savedItem
+            if (isSyncableLibraryItem(savedItem)) {
+                pendingUpsertKeysByKey[key] = savedItem.toLibrarySyncKey()
+            } else {
+                pendingUpsertKeysByKey.remove(key)
+            }
             pendingDeleteKeysByKey.remove(key)
             true
         }
@@ -302,7 +340,11 @@ internal class LibraryLocalState {
         removedEntries.forEach { (key, item) ->
             itemsById.remove(key)
             pendingUpsertKeysByKey.remove(key)
-            pendingDeleteKeysByKey[key] = item.toLibrarySyncKey()
+            if (isSyncableLibraryItem(item)) {
+                pendingDeleteKeysByKey[key] = item.toLibrarySyncKey()
+            } else {
+                pendingDeleteKeysByKey.remove(key)
+            }
         }
         val affectedCount = removedEntries.size
         if (affectedCount > 0) {
@@ -316,12 +358,16 @@ internal class LibraryLocalState {
     }
 
     fun remove(id: String, type: String): LibraryLocalMutation = synchronized(lock) {
-        val key = libraryItemKey(id, type)
+        val key = normalizedLibraryKey(id, type)
         val removedItem = itemsById.remove(key)
         val affectedCount = if (removedItem != null) 1 else 0
         if (removedItem != null) {
             pendingUpsertKeysByKey.remove(key)
-            pendingDeleteKeysByKey[key] = removedItem.toLibrarySyncKey()
+            if (isSyncableLibraryItem(removedItem)) {
+                pendingDeleteKeysByKey[key] = removedItem.toLibrarySyncKey()
+            } else {
+                pendingDeleteKeysByKey.remove(key)
+            }
             revision += 1L
             contentRevision += 1L
         }
@@ -340,11 +386,16 @@ internal class LibraryLocalState {
         }
         var affectedCount = 0
         changes.forEach { change ->
-            val key = libraryItemKey(change.contentId, change.contentType)
+            val key = normalizedLibraryKey(change.contentId, change.contentType)
             val existing = itemsById[key] ?: return@forEach
             if (existing.status == change.status || change.statusUpdatedAt <= existing.statusUpdatedAt) return@forEach
-            itemsById[key] = existing.copy(status = change.status, statusUpdatedAt = change.statusUpdatedAt)
-            pendingUpsertKeysByKey[key] = existing.toLibrarySyncKey()
+            val updated = existing.copy(status = change.status, statusUpdatedAt = change.statusUpdatedAt)
+            itemsById[key] = updated
+            if (isSyncableLibraryItem(updated)) {
+                pendingUpsertKeysByKey[key] = updated.toLibrarySyncKey()
+            } else {
+                pendingUpsertKeysByKey.remove(key)
+            }
             affectedCount += 1
         }
         if (affectedCount > 0) {
@@ -358,11 +409,39 @@ internal class LibraryLocalState {
     }
 
     fun find(id: String, type: String): LibraryItem? = synchronized(lock) {
-        itemsById[libraryItemKey(id, type)]
+        itemsById[normalizedLibraryKey(id, type)]
+    }
+
+    /**
+     * Exact identity lookup. Manga ids are normalized before keying, so legacy plain ids and
+     * composite ids with the wrong declared type resolve to the same stored entry. An unbound
+     * manga query only resolves to the canonical unbound entry; it never selects an arbitrary
+     * source-bound entry. A source-bound query may resolve to a canonical unbound entry because
+     * that is the only approved migration path.
+     */
+    fun findLibraryItem(id: String, type: String): LibraryItem? = synchronized(lock) {
+        val identity = mangaIdentityForId(id, type)
+        if (identity == null) {
+            itemsById[libraryItemKey(id, type)]
+        } else {
+            val exactKey = libraryItemKey(identity.libraryItemId, MangaContentType)
+            itemsById[exactKey]
+                ?: if (identity.isSourceBound) {
+                    val canonicalKey = libraryItemKey(canonicalMangaIdentityId(identity.mangaId), MangaContentType)
+                    itemsById[canonicalKey]
+                        ?.takeIf { existing -> existing.mangaIdentity?.isSourceBound != true }
+                } else {
+                    null
+                }
+        }
     }
 
     fun contains(id: String, type: String): Boolean = synchronized(lock) {
-        itemsById.containsKey(libraryItemKey(id, type))
+        itemsById.containsKey(normalizedLibraryKey(id, type))
+    }
+
+    fun containsLibraryItem(id: String, type: String): Boolean = synchronized(lock) {
+        findLibraryItem(id, type) != null
     }
 
     fun keys(): Set<String> = synchronized(lock) {
@@ -412,6 +491,40 @@ internal class LibraryLocalState {
             profileId = currentProfileId,
             generation = profileGeneration,
         )
+
+    private fun findMatchingEntryLocked(item: LibraryItem): Pair<String, LibraryItem>? {
+        val normalizedItem = normalizeLibraryItem(item)
+        val exactKey = libraryItemKey(normalizedItem.id, normalizedItem.type)
+        itemsById[exactKey]?.let { return exactKey to it }
+        if (!normalizedItem.isManga) return null
+        val identity = normalizedItem.mangaIdentity ?: return null
+        if (!identity.isSourceBound) return null
+        val canonicalKey = libraryItemKey(canonicalMangaIdentityId(identity.mangaId), MangaContentType)
+        val canonical = itemsById[canonicalKey] ?: return null
+        if (canonical.mangaIdentity?.isSourceBound == true) return null
+        return canonicalKey to canonical
+    }
+
+    private fun normalizedLibraryKey(id: String, type: String): String {
+        val identity = mangaIdentityForId(id, type)
+        return if (identity != null) {
+            libraryItemKey(identity.libraryItemId, MangaContentType)
+        } else {
+            libraryItemKey(id, type)
+        }
+    }
+
+    private fun isSyncableLibraryItem(item: LibraryItem): Boolean =
+        !isLocalOnlySyncTarget(item.id, item.type)
+
+    private fun LibrarySyncKey.normalizedSyncKey(): LibrarySyncKey {
+        val identity = mangaIdentityForId(contentId, contentType)
+        return if (identity != null) {
+            LibrarySyncKey(identity.libraryItemId, MangaContentType)
+        } else {
+            this
+        }
+    }
 
     private fun snapshotLocked(): LibraryLocalSnapshot =
         LibraryLocalSnapshot(

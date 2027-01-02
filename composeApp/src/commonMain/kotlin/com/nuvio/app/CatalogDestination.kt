@@ -9,10 +9,13 @@ import com.nuvio.app.features.catalog.CatalogScreen
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.toLibraryItem
+import com.nuvio.app.features.manga.toMangaIdentity
 import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.navigation.CatalogRoute
 import com.nuvio.app.navigation.DetailRoute
+import com.nuvio.app.navigation.MangaDetailRoute
 import com.nuvio.app.navigation.NuvioNavigator
 
 internal data class CatalogLaunch(
@@ -42,6 +45,13 @@ internal object CatalogLaunchStore {
 // equal DetailRoute. Nav3 then reuses the visible entry, so its guarded back handler stays spent.
 internal fun NuvioNavigator.isShowingDetailFor(meta: MetaPreview): Boolean {
     if (ServerCatalog.collectionTarget(meta) != null) return false
+    val mangaIdentity = meta.toMangaIdentity()
+    if (mangaIdentity != null) {
+        val current = currentRoute as? MangaDetailRoute ?: return false
+        return current.mangaId == mangaIdentity.mangaId &&
+            current.sourceId == mangaIdentity.sourceBinding?.sourceId &&
+            current.sourceMangaUrl == mangaIdentity.sourceBinding?.sourceMangaUrl
+    }
     val current = currentRoute as? DetailRoute ?: return false
     return current.type == meta.type && current.id == meta.id
 }
@@ -52,6 +62,20 @@ internal fun NuvioNavigator.openPreview(meta: MetaPreview) {
 
     if (collection == null) {
         if (isShowingDetailFor(meta)) return
+        val mangaIdentity = meta.toMangaIdentity()
+        if (mangaIdentity != null) {
+            navigate(
+                MangaDetailRoute(
+                    mangaId = mangaIdentity.mangaId,
+                    title = meta.name,
+                    sourceId = mangaIdentity.sourceBinding?.sourceId,
+                    sourceMangaUrl = mangaIdentity.sourceBinding?.sourceMangaUrl,
+                ),
+            ) {
+                launchSingleTop = true
+            }
+            return
+        }
         navigate(DetailRoute(type = meta.type, id = meta.id, title = meta.name)) {
             launchSingleTop = true
         }
@@ -85,9 +109,10 @@ internal fun CatalogDestination(
         onPosterLongClick = { meta: MetaPreview ->
             onPosterLongClick(
                 if (target is CatalogTarget.Library) {
+                    val storedItem = LibraryRepository.savedItem(meta.id, meta.type)
                     PosterActionTarget(
                         preview = meta,
-                        libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L),
+                        libraryItem = storedItem ?: meta.toLibraryItem(savedAtEpochMs = 0L),
                         libraryListKey = target.sectionType,
                     )
                 } else {

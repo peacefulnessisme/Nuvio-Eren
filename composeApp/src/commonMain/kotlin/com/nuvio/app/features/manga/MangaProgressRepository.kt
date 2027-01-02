@@ -32,6 +32,7 @@ data class MangaProgressEntry(
     val dismissedFromContinue: Boolean = false,
     val lastSourceId: Long? = null,
     val lastSourceName: String? = null,
+    val lastSourceUrl: String? = null,
 ) {
     val progressFraction: Float
         get() = if (totalPages > 0) {
@@ -94,6 +95,7 @@ object MangaProgressRepository {
         totalPages: Int,
         sourceId: Long? = null,
         sourceName: String? = null,
+        sourceMangaUrl: String? = null,
     ) {
         if (mangaId <= 0) return
         val key = chapterKey(chapterNumber, chapterNumberLabel)
@@ -132,6 +134,8 @@ object MangaProgressRepository {
                     dismissedFromContinue = false,
                     lastSourceId = sourceId ?: prev?.lastSourceId,
                     lastSourceName = sourceName?.takeIf { it.isNotBlank() } ?: prev?.lastSourceName,
+                    lastSourceUrl = sourceMangaUrl?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: prev?.lastSourceUrl?.takeIf { sourceId == null || sourceId == prev.lastSourceId },
                 )
                 )
         }

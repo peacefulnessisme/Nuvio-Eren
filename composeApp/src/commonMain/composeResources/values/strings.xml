@@ -2425,6 +2425,11 @@
     <string name="library_status_on_hold">On Hold</string>
     <string name="library_status_completed">Completed</string>
     <string name="library_status_dropped">Dropped</string>
+    <string name="library_manga_reading">Reading • Manga</string>
+    <string name="library_manga_plan_to_read">Plan to Read • Manga</string>
+    <string name="library_manga_on_hold">On Hold • Manga</string>
+    <string name="library_manga_completed">Completed • Manga</string>
+    <string name="library_manga_dropped">Dropped • Manga</string>
     <string name="library_error_sort_failed">Couldn't load sort order. Showing provider order.</string>
     <string name="library_sort_title_desc">Title Z–A</string>
     <string name="library_sort_provider_order">Tracker Order</string>
@@ -2482,6 +2487,7 @@
     <string name="cloud_library_type_files">Files</string>
     <string name="media_anime">Anime</string>
     <string name="media_channels">Channels</string>
+    <string name="media_manga">Manga</string>
     <string name="media_movies">Movies</string>
     <string name="media_series">Series</string>
     <string name="media_tv">TV</string>

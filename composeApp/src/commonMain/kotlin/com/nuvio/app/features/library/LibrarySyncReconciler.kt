@@ -22,22 +22,46 @@ internal fun reconcileLibrarySnapshot(
     pendingUpsertKeysByKey: Map<String, LibrarySyncKey>,
     pendingDeleteKeysByKey: Map<String, LibrarySyncKey>,
 ): LibrarySnapshotReconciliation {
-    val serverItemsByKey = serverItems.associateTo(mutableMapOf()) { item ->
-        val key = libraryItemKey(item.id, item.type)
-        key to item.withPreservedLocalStatus(localItemsByKey[key])
+    val pendingUpserts = pendingUpsertKeysByKey.filterValues(::isSyncableLibrarySyncKey).toMutableMap()
+    val pendingDeletes = pendingDeleteKeysByKey.filterValues(::isSyncableLibrarySyncKey).toMutableMap()
+
+    val localOnlyItems = localItemsByKey.filterValues { item ->
+        isLocalOnlySyncTarget(item.id, item.type)
     }
-    val pendingUpserts = pendingUpsertKeysByKey.toMutableMap()
-    val pendingDeletes = pendingDeleteKeysByKey.toMutableMap()
-    pendingDeletes.keys.forEach(serverItemsByKey::remove)
-    pendingUpserts.keys.forEach { key ->
-        localItemsByKey[key]?.let { item -> serverItemsByKey[key] = item.withNewerStatusFrom(serverItemsByKey[key]) }
+    val syncableLocalItems = localItemsByKey.filterNot { (_, item) ->
+        isLocalOnlySyncTarget(item.id, item.type)
     }
 
+    val serverItemsByKey = serverItems
+        .filterNot { item -> isLocalOnlySyncTarget(item.id, item.type) }
+        .associateTo(mutableMapOf()) { item ->
+            val key = libraryItemKey(item.id, item.type)
+            key to item.withPreservedLocalStatus(syncableLocalItems[key])
+        }
+    pendingDeletes.keys.forEach(serverItemsByKey::remove)
+    pendingUpserts.keys.forEach { key ->
+        val localItem = localItemsByKey[key] ?: return@forEach
+        if (isLocalOnlySyncTarget(localItem.id, localItem.type)) return@forEach
+        serverItemsByKey[key] = localItem.withNewerStatusFrom(serverItemsByKey[key])
+    }
+
+    val itemsByKey = mutableMapOf<String, LibraryItem>()
+    itemsByKey.putAll(localOnlyItems)
+    itemsByKey.putAll(serverItemsByKey)
+    pendingUpserts.keys.forEach { key ->
+        val localItem = localItemsByKey[key] ?: return@forEach
+        if (isLocalOnlySyncTarget(localItem.id, localItem.type)) return@forEach
+        itemsByKey[key] = localItem.withNewerStatusFrom(itemsByKey[key])
+    }
+    pendingDeletes.keys.forEach(itemsByKey::remove)
+
     return LibrarySnapshotReconciliation(
-        itemsByKey = serverItemsByKey,
+        itemsByKey = itemsByKey,
         pendingUpsertKeysByKey = pendingUpserts,
         pendingDeleteKeysByKey = pendingDeletes,
-        preservedLocalItems = pendingUpserts.isNotEmpty() || pendingDeletes.isNotEmpty(),
+        preservedLocalItems = localOnlyItems.isNotEmpty() ||
+            pendingUpserts.isNotEmpty() ||
+            pendingDeletes.isNotEmpty(),
     )
 }
 
@@ -48,13 +72,16 @@ internal fun reconcileLibraryDelta(
     pendingDeleteKeysByKey: Map<String, LibrarySyncKey>,
     currentCursorEventId: Long,
 ): LibraryDeltaReconciliation {
+    val pendingUpserts = pendingUpsertKeysByKey.filterValues(::isSyncableLibrarySyncKey).toMutableMap()
+    val pendingDeletes = pendingDeleteKeysByKey.filterValues(::isSyncableLibrarySyncKey).toMutableMap()
     val items = currentItemsByKey.toMutableMap()
 
     events.sortedBy(LibraryDeltaEvent::eventId).forEach { event ->
+        if (isLocalOnlySyncTarget(event.item.id, event.item.type)) return@forEach
         val key = libraryItemKey(event.item.id, event.item.type)
         val operation = event.operation.trim().lowercase()
-        if (key in pendingDeleteKeysByKey) return@forEach
-        if (key in pendingUpsertKeysByKey) {
+        if (key in pendingDeletes) return@forEach
+        if (key in pendingUpserts) {
             if (operation == "upsert") items[key]?.let { item -> items[key] = item.withNewerStatusFrom(event.item) }
             return@forEach
         }

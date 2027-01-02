@@ -3,6 +3,13 @@ package com.nuvio.app.features.library
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.manga.MangaContentType
+import com.nuvio.app.features.manga.MangaIdentity
+import com.nuvio.app.features.manga.encodeMangaIdentity
+import com.nuvio.app.features.manga.mangaIdentity
+import com.nuvio.app.features.manga.mangaIdentityForId
+import com.nuvio.app.features.manga.parseMangaIdentity
+import com.nuvio.app.features.library.sync.LibrarySyncKey
 import com.nuvio.app.features.tracking.TrackingAttributedItem
 import com.nuvio.app.features.tracking.TrackingListStatus
 import kotlinx.serialization.Serializable
@@ -82,38 +89,81 @@ data class LibraryUiState(
 )
 
 fun MetaDetails.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
-    LibraryItem(
-        id = id,
-        type = type,
-        name = name,
-        poster = poster,
-        banner = background,
-        logo = logo,
-        description = description,
-        releaseInfo = releaseInfo,
-        imdbRating = imdbRating,
-        genres = genres,
-        posterShape = PosterShape.Poster,
-        imdbId = id.takeIf { it.startsWith("tt") },
-        savedAtEpochMs = savedAtEpochMs,
+    normalizeLibraryItem(
+        LibraryItem(
+            id = id,
+            type = type,
+            name = name,
+            poster = poster,
+            banner = background,
+            logo = logo,
+            description = description,
+            releaseInfo = releaseInfo,
+            imdbRating = imdbRating,
+            genres = genres,
+            posterShape = PosterShape.Poster,
+            imdbId = id.takeIf { it.startsWith("tt") },
+            savedAtEpochMs = savedAtEpochMs,
+        ),
     )
 
 fun MetaPreview.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
-    LibraryItem(
-        id = id,
-        type = type,
-        name = name,
-        poster = poster,
-        banner = banner,
-        logo = logo,
-        description = description,
-        releaseInfo = releaseInfo,
-        imdbRating = imdbRating,
-        genres = genres,
-        posterShape = posterShape,
-        imdbId = id.takeIf { it.startsWith("tt") },
-        savedAtEpochMs = savedAtEpochMs,
+    normalizeLibraryItem(
+        LibraryItem(
+            id = id,
+            type = type,
+            name = name,
+            poster = poster,
+            banner = banner,
+            logo = logo,
+            description = description,
+            releaseInfo = releaseInfo,
+            imdbRating = imdbRating,
+            genres = genres,
+            posterShape = posterShape,
+            imdbId = id.takeIf { it.startsWith("tt") },
+            savedAtEpochMs = savedAtEpochMs,
+        ),
     )
+
+/**
+ * Normalizes a manga item to its canonical or source-bound library id and the `manga` type.
+ * Plain numeric manga ids become `manga:<id>`; composite manga ids arriving with another type
+ * (e.g. legacy server payloads) become the matching manga type. Non-manga items are unchanged.
+ */
+internal fun normalizeLibraryItem(item: LibraryItem): LibraryItem {
+    val identity = mangaIdentityForId(item.id, item.type) ?: return item
+    if (item.id == identity.libraryItemId && item.type == MangaContentType) return item
+    return item.copy(id = identity.libraryItemId, type = MangaContentType)
+}
+
+internal fun normalizeLibraryItems(items: Collection<LibraryItem>): List<LibraryItem> {
+    val byKey = LinkedHashMap<String, LibraryItem>()
+    items.forEach { raw ->
+        val item = normalizeLibraryItem(raw)
+        val key = libraryItemKey(item.id, item.type)
+        val existing = byKey[key]
+        byKey[key] = if (existing == null) item else mergeLibraryItems(existing, item)
+    }
+    return byKey.values.toList()
+}
+
+private fun mergeLibraryItems(existing: LibraryItem, incoming: LibraryItem): LibraryItem {
+    val chosen = if (incoming.savedAtEpochMs >= existing.savedAtEpochMs) incoming else existing
+    val fallback = if (chosen === incoming) existing else incoming
+    return chosen.copy(
+        status = chosen.status ?: fallback.status,
+        statusUpdatedAt = chosen.statusUpdatedAt.takeIf { it != 0L } ?: fallback.statusUpdatedAt,
+    )
+}
+
+internal fun isSyncableLibrarySyncKey(key: LibrarySyncKey): Boolean =
+    !isLocalOnlySyncTarget(key.contentId, key.contentType)
+
+internal val LibraryItem.isLocalOnlyLibraryItem: Boolean
+    get() = isManga || parseMangaIdentity(id) != null
+
+internal fun LibraryItem.sharedMangaIdentity(): MangaIdentity? = mangaIdentity
 
 fun LibraryItem.toMetaPreview(): MetaPreview =
     MetaPreview(

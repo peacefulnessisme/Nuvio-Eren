@@ -119,17 +119,31 @@ import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.components.DetailCastSection
 import com.nuvio.app.features.details.components.ExpandableDescription
+import com.nuvio.app.features.library.LibraryRepository
+import com.nuvio.app.features.library.PendingTrackingMembershipRemoval
+import com.nuvio.app.features.library.TrackingMembershipRemovalConfirmationHost
+import com.nuvio.app.features.library.executeTrackingMembershipOperation
+import com.nuvio.app.features.library.showTrackingMembershipRewriteFeedback
+import com.nuvio.app.features.tracking.TrackingLibraryTab
+import com.nuvio.app.features.tracking.TrackingMembershipApplyResult
+import com.nuvio.app.features.tracking.TrackingProviderId
+import com.nuvio.app.features.tracking.toggleTrackingLibraryMembership
+import com.nuvio.app.features.watched.WatchedRepository
+import com.nuvio.app.core.ui.TrackingListPickerDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.anilist_logo
 import nuvio.composeapp.generated.resources.rating_mal
+import nuvio.composeapp.generated.resources.tracking_lists_update_failed
+import nuvio.composeapp.generated.resources.trakt_lists_load_failed
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 private data class ActiveChapterLaunch(
     val chapter: MangaChapterMeta,
     val initialPage: Int = 0,
-    val preferredSourceId: Long? = null,
+    val preferredSourceBinding: MangaSourceBinding? = null,
 )
 
 @Composable
@@ -139,6 +153,7 @@ fun MangaDetailsScreen(
     onMangaClick: (Manga) -> Unit,
     onExtensionsClick: () -> Unit = {},
     autoResume: Boolean = false,
+    sourceBinding: MangaSourceBinding? = null,
 ) {
     var retry by remember(mangaId) { mutableStateOf(0) }
     var manga by remember(mangaId) { mutableStateOf<MangaDetails?>(null) }
@@ -202,10 +217,12 @@ fun MangaDetailsScreen(
         }
         val key = chapterKey(resumeChapter.number, resumeChapter.numberLabel)
         val isCompleted = progress != null && key in progress.readChapterKeys
+        val effectiveBinding = sourceBinding?.let { validMangaSourceBinding(it.sourceId, it.sourceMangaUrl) }
+            ?: progress?.sourceBinding()
         activeLaunch = ActiveChapterLaunch(
             chapter = resumeChapter,
             initialPage = if (isCompleted) 0 else (progress?.currentPage ?: 0),
-            preferredSourceId = progress?.lastSourceId,
+            preferredSourceBinding = effectiveBinding,
         )
     }
 
@@ -216,7 +233,8 @@ fun MangaDetailsScreen(
             manga = details,
             chapter = launch.chapter,
             initialPage = launch.initialPage,
-            preferredSourceId = launch.preferredSourceId,
+            preferredSourceId = launch.preferredSourceBinding?.sourceId,
+            sourceBinding = launch.preferredSourceBinding,
             onClose = { activeLaunch = null },
             onExtensionsClick = onExtensionsClick,
         )
@@ -249,15 +267,16 @@ fun MangaDetailsScreen(
                 loadingMeta = loadingMeta,
                 onBack = onBack,
                 onMangaClick = onMangaClick,
-                onLaunchChapter = { chapter, startPage, preferredSourceId ->
+                onLaunchChapter = { chapter, startPage, preferredSourceBinding ->
                     activeLaunch = ActiveChapterLaunch(
                         chapter = chapter,
                         initialPage = startPage,
-                        preferredSourceId = preferredSourceId,
+                        preferredSourceBinding = preferredSourceBinding,
                     )
                 },
                 onRefresh = { retry++ },
                 onExtensionsClick = onExtensionsClick,
+                sourceBinding = sourceBinding,
             )
         }
     }
@@ -295,11 +314,15 @@ private fun MangaDetailsContent(
     loadingMeta: Boolean,
     onBack: () -> Unit,
     onMangaClick: (Manga) -> Unit,
-    onLaunchChapter: (MangaChapterMeta, Int, Long?) -> Unit,
+    onLaunchChapter: (MangaChapterMeta, Int, MangaSourceBinding?) -> Unit,
     onRefresh: () -> Unit,
     onExtensionsClick: () -> Unit,
+    sourceBinding: MangaSourceBinding? = null,
 ) {
     val side = MaterialTheme.nuvio.spacing.screenHorizontal
+    val scope = rememberCoroutineScope()
+    val trackingListsUpdateFailedMessage = stringResource(Res.string.tracking_lists_update_failed)
+    val traktListsLoadFailedMessage = stringResource(Res.string.trakt_lists_load_failed)
     val background = MaterialTheme.nuvio.colors.background
     val textColor = Color.White
     val secondaryColor = Color.White.copy(alpha = 0.68f)
@@ -312,6 +335,54 @@ private fun MangaDetailsContent(
     val metaSettings by MetaScreenSettingsRepository.uiState.collectAsState()
     var chapterForActions by remember(manga.id) { mutableStateOf<MangaChapterMeta?>(null) }
     var selectedCreator by remember(manga.id) { mutableStateOf<MetaPerson?>(null) }
+    val libraryUiState by LibraryRepository.uiState.collectAsState()
+    val watchedUiState by WatchedRepository.uiState.collectAsState()
+    LaunchedEffect(Unit) {
+        LibraryRepository.ensureLoaded()
+        WatchedRepository.ensureLoaded()
+    }
+    val progressEntry?.sourceBinding() = remember(sourceBinding, progressEntry?.lastSourceId, progressEntry?.lastSourceUrl) {
+        sourceBinding?.let { validMangaSourceBinding(it.sourceId, it.sourceMangaUrl) }
+            ?: progressEntry?.sourceBinding()
+    }
+    val mangaIdentity = remember(manga.id, progressEntry?.sourceBinding()) {
+        MangaIdentity(mangaId = manga.id, sourceBinding = progressEntry?.sourceBinding())
+    }
+    val mangaDisplayName = manga.title.english?.takeIf { it.isNotBlank() }
+        ?: manga.title.userPreferred.takeIf { it.isNotBlank() }
+        ?: manga.title.romaji.orEmpty()
+    val mangaCover = manga.coverImage.extraLarge ?: manga.coverImage.large
+    val isLibrarySaved = remember(libraryUiState, mangaIdentity) {
+        LibraryRepository.isSaved(mangaIdentity.libraryItemId, MangaContentType)
+    }
+    val isMangaReadFlag = remember(watchedUiState.watchedKeys, mangaIdentity) {
+        isMangaRead(mangaIdentity, watchedUiState.watchedKeys)
+    }
+    var showLibraryPicker by remember(manga.id) { mutableStateOf(false) }
+    var pickerTabs by remember(manga.id) { mutableStateOf<List<TrackingLibraryTab>>(emptyList()) }
+    var pickerMembership by remember(manga.id) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var pickerPending by remember(manga.id) { mutableStateOf(false) }
+    var pickerError by remember(manga.id) { mutableStateOf<String?>(null) }
+    var pendingTrackingRemoval by remember(manga.id) { mutableStateOf<PendingTrackingMembershipRemoval?>(null) }
+    val openLibraryPicker: () -> Unit = {
+        val item = manga.toLibraryItem(identity = mangaIdentity, savedAtEpochMs = 0L)
+        pickerTabs = LibraryRepository.libraryListTabs(item)
+        pickerMembership = pickerTabs.associate { tab -> tab.key to false }
+        pickerPending = true
+        pickerError = null
+        showLibraryPicker = true
+        scope.launch {
+            runCatching {
+                val snapshot = LibraryRepository.getMembershipSnapshot(item)
+                val tabs = LibraryRepository.libraryListTabs(item)
+                pickerTabs = tabs
+                pickerMembership = tabs.associate { tab -> tab.key to (snapshot[tab.key] == true) }
+            }.onFailure { error ->
+                pickerError = error.message ?: traktListsLoadFailedMessage
+            }
+            pickerPending = false
+        }
+    }
 
     val volumes = remember(richMeta) { richMeta?.volumes.orEmpty() }
     val allChapters = remember(richMeta) { richMeta?.chapters.orEmpty() }
@@ -791,7 +862,7 @@ private fun MangaDetailsContent(
                             onLaunchChapter(
                                 readingButtonChapter,
                                 readingButtonPage,
-                                progressEntry?.lastSourceId,
+                                progressEntry?.sourceBinding(),
                             )
                         },
                         shape = RoundedCornerShape(50),
@@ -823,6 +894,72 @@ private fun MangaDetailsContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val actionTint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .ambientLiquidGlass(
+                                    shape = CircleShape,
+                                    tint = actionTint,
+                                    fallback = actionTint,
+                                ),
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clickable(onClick = openLibraryPicker),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlaylistAddCheckCircle,
+                                    contentDescription = if (isLibrarySaved) {
+                                        "Manage library lists"
+                                    } else {
+                                        "Save to library"
+                                    },
+                                    tint = if (isLibrarySaved) MaterialTheme.colorScheme.primary else Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .ambientLiquidGlass(
+                                    shape = CircleShape,
+                                    tint = actionTint,
+                                    fallback = actionTint,
+                                ),
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clickable(onClick = {
+                                        toggleMangaRead(
+                                            identity = mangaIdentity,
+                                            name = mangaDisplayName,
+                                            poster = mangaCover,
+                                        )
+                                    }),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Visibility,
+                                    contentDescription = if (isMangaReadFlag) {
+                                        "Mark as unread"
+                                    } else {
+                                        "Mark as read"
+                                    },
+                                    tint = if (isMangaReadFlag) MaterialTheme.colorScheme.primary else Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                         Surface(
                             modifier = Modifier
                                 .size(48.dp)
@@ -905,7 +1042,7 @@ private fun MangaDetailsContent(
                         chapterTitle = matchedChapter?.title?.takeIf {
                             it.isNotBlank() && !it.equals("Chapter ${animeProgress.chapterNumberLabel}", ignoreCase = true)
                         },
-                        onClick = { onLaunchChapter(targetChapter, 0, progressEntry?.lastSourceId) },
+                        onClick = { onLaunchChapter(targetChapter, 0, progressEntry?.sourceBinding()) },
                         modifier = Modifier.padding(horizontal = side),
                     )
                 }
@@ -1092,7 +1229,7 @@ private fun MangaDetailsContent(
                                         } else {
                                             0
                                         }
-                                        onLaunchChapter(chapter, startPage, progressEntry?.lastSourceId)
+                                        onLaunchChapter(chapter, startPage, progressEntry?.sourceBinding())
                                     },
                                     onLongPress = { chapterForActions = chapter },
                                 )
@@ -1124,7 +1261,7 @@ private fun MangaDetailsContent(
                             } else {
                                 0
                             }
-                            onLaunchChapter(chapter, startPage, progressEntry?.lastSourceId)
+                            onLaunchChapter(chapter, startPage, progressEntry?.sourceBinding())
                         },
                         onLongPress = { chapterForActions = chapter },
                     )
@@ -1246,6 +1383,77 @@ private fun MangaDetailsContent(
             onMangaClick = onMangaClick,
         )
     }
+
+    TrackingListPickerDialog(
+        visible = showLibraryPicker,
+        preferredProviderId = null,
+        title = mangaDisplayName,
+        tabs = pickerTabs,
+        membership = pickerMembership,
+        isPending = pickerPending,
+        errorMessage = pickerError,
+        onToggle = { listKey ->
+            pickerMembership = toggleTrackingLibraryMembership(
+                tabs = pickerTabs,
+                membership = pickerMembership,
+                key = listKey,
+            )
+        },
+        onDismiss = {
+            if (!pickerPending) {
+                showLibraryPicker = false
+                pickerError = null
+            }
+        },
+        onSave = {
+            scope.launch {
+                pickerPending = true
+                pickerError = null
+                val item = manga.toLibraryItem(identity = mangaIdentity, savedAtEpochMs = 0L)
+                val desiredMembership = pickerMembership.toMap()
+                val applyMembership: suspend (Set<TrackingProviderId>) -> TrackingMembershipApplyResult =
+                    { confirmedProviders ->
+                        LibraryRepository.applyMembershipChanges(
+                            item = item,
+                            desiredMembership = desiredMembership,
+                            confirmedRemovalProviders = confirmedProviders,
+                        )
+                    }
+                val completeMembershipUpdate: suspend (TrackingMembershipApplyResult) -> Unit = { result ->
+                    showTrackingMembershipRewriteFeedback(result)
+                    showLibraryPicker = false
+                    pickerError = null
+                }
+                executeTrackingMembershipOperation(
+                    operation = { applyMembership(emptySet()) },
+                    onSuccess = { result ->
+                        if (result.requiresRemovalConfirmation) {
+                            pendingTrackingRemoval = PendingTrackingMembershipRemoval(
+                                itemTitle = item.name,
+                                confirmations = result.requiredRemovalConfirmations,
+                                retry = applyMembership,
+                                onApplied = completeMembershipUpdate,
+                                onFailure = { error ->
+                                    pickerError = error.message ?: trackingListsUpdateFailedMessage
+                                },
+                            )
+                        } else {
+                            completeMembershipUpdate(result)
+                        }
+                    },
+                    onFailure = { error ->
+                        pickerError = error.message ?: trackingListsUpdateFailedMessage
+                    },
+                )
+                pickerPending = false
+            }
+        },
+    )
+
+    TrackingMembershipRemovalConfirmationHost(
+        pending = pendingTrackingRemoval,
+        onPendingChange = { pendingTrackingRemoval = it },
+    )
 }
 
 @Composable

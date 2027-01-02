@@ -174,6 +174,8 @@ data class MangaDetailRoute(
     val mangaId: Int,
     override val title: String = "",
     val autoResume: Boolean = false,
+    val sourceId: Long? = null,
+    val sourceMangaUrl: String? = null,
 ) : AppRoute
 
 @Serializable

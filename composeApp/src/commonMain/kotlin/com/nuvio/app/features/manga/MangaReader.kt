@@ -93,6 +93,7 @@ fun MangaReader(
     initialChapterMeta: MangaChapterMeta? = null,
     initialPage: Int = 0,
     sourceName: String? = null,
+    sourceMangaUrl: String? = null,
     availableSources: List<MangaResolvedSourceMatch> = emptyList(),
     onSwitchSource: ((MangaResolvedSourceMatch, Double?, Int) -> Unit)? = null,
     onSourceFailed: ((Long, Double?, Int) -> Unit)? = null,
@@ -106,6 +107,7 @@ fun MangaReader(
             ChapterReader(
                 sourceId = sourceId,
                 sourceName = sourceName,
+                sourceMangaUrl = sourceMangaUrl,
                 chapter = chapters[index],
                 startPage = if (index == start) initialPage else 0,
                 manga = manga,
@@ -125,6 +127,7 @@ fun MangaReader(
 private fun ChapterReader(
     sourceId: Long,
     sourceName: String? = null,
+    sourceMangaUrl: String? = null,
     chapter: SourceChapter,
     startPage: Int = 0,
     manga: MangaDetails? = null,
@@ -221,6 +224,7 @@ private fun ChapterReader(
             totalPages = count,
             sourceId = sourceId,
             sourceName = sourceName,
+            sourceMangaUrl = sourceMangaUrl,
         )
     }
 

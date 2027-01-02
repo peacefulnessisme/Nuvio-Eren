@@ -12,6 +12,11 @@ import com.nuvio.app.features.library.sync.SupabaseLibrarySyncAdapter
 import com.nuvio.app.features.library.sync.consumeCursorPages
 import com.nuvio.app.features.library.sync.libraryDeltaPageSize
 import com.nuvio.app.features.library.sync.librarySnapshotPageSize
+import com.nuvio.app.features.manga.MangaContentType
+import com.nuvio.app.features.manga.canonicalMangaIdentityId
+import com.nuvio.app.features.manga.isManga
+import com.nuvio.app.features.manga.mangaIdentity
+import com.nuvio.app.features.manga.parseMangaIdentity
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.features.servers.ServerItemRef
@@ -313,7 +318,7 @@ object LibraryRepository {
     ): TrackingMembershipApplyResult {
         ensureLoaded()
 
-        activeLibraryProvider()?.let { provider ->
+        if (!item.isLocalOnlyLibraryItem) activeLibraryProvider()?.let { provider ->
             if (item.isServerItem) throw IllegalStateException(getString(Res.string.library_server_title_unsupported))
             val providerMembership = provider.membership(item)
             val desiredMembership = provider.toggledDefaultMembership(providerMembership)
@@ -364,9 +369,22 @@ object LibraryRepository {
 
     fun save(item: LibraryItem) {
         ensureLoaded()
-        val snapshot = localState.upsert(item.copy(savedAtEpochMs = LibraryClock.nowEpochMs()))
+        val normalizedItem = normalizeLibraryItem(item)
+        val existing = if (normalizedItem.isManga) {
+            localState.findLibraryItem(normalizedItem.id, normalizedItem.type)
+        } else {
+            localState.find(normalizedItem.id, normalizedItem.type)
+        }
+        val isIdentityTransition = existing != null &&
+            libraryItemKey(existing.id, existing.type) != libraryItemKey(normalizedItem.id, normalizedItem.type)
+        val savedAt = if (isIdentityTransition && existing.savedAtEpochMs > 0L) {
+            existing.savedAtEpochMs
+        } else {
+            LibraryClock.nowEpochMs()
+        }
+        val snapshot = localState.upsert(normalizedItem.copy(savedAtEpochMs = savedAt))
         log.i {
-            "Saving local library item item=${item.id} type=${item.type} profile=${snapshot.token.profileId}"
+            "Saving local library item item=${normalizedItem.id} type=${normalizedItem.type} profile=${snapshot.token.profileId}"
         }
         persist(snapshot)
         publish()
@@ -378,8 +396,8 @@ object LibraryRepository {
         val removedType = if (AddonEventDispatcher.hasEnabledAddonFor(ADDON_LIBRARY_RESOURCE)) savedItem(id)?.type else null
         val result = localState.removeById(id)
         if (result.affectedCount > 0) {
-            removedType?.let { type ->
-                AddonEventDispatcher.library(type = type, id = id, action = AddonLibraryAction.LIBRARY_REMOVE)
+            if (removedType != null && !isLocalOnlySyncTarget(id, removedType)) {
+                AddonEventDispatcher.library(type = removedType, id = id, action = AddonLibraryAction.LIBRARY_REMOVE)
             }
             log.i {
                 "Removing local library item id=$id profile=${result.snapshot.token.profileId} " +
@@ -391,7 +409,7 @@ object LibraryRepository {
         }
     }
 
-    private fun remove(id: String, type: String) {
+    fun remove(id: String, type: String) {
         ensureLoaded()
         val result = localState.remove(id, type)
         if (result.affectedCount > 0) {
@@ -407,6 +425,13 @@ object LibraryRepository {
     fun isSaved(id: String, type: String? = null): Boolean {
         ensureLoaded()
 
+        val mangaType = type?.trim()?.equals(MangaContentType, ignoreCase = true) == true ||
+            parseMangaIdentity(id) != null
+        if (mangaType) {
+            val lookupType = type?.trim()?.takeIf { it.equals(MangaContentType, ignoreCase = true) } ?: MangaContentType
+            return localState.containsLibraryItem(id, lookupType)
+        }
+
         activeLibraryProvider()?.let { provider -> return provider.contains(id, type) }
 
         return if (type != null) {
@@ -419,27 +444,49 @@ object LibraryRepository {
     fun membershipLookup(): LibraryMembershipLookup {
         ensureLoaded()
 
-        activeLibraryProvider()?.let { provider -> return provider.membershipLookup() }
+        activeLibraryProvider()?.let { provider ->
+            val providerLookup = provider.membershipLookup()
+            return LibraryMembershipLookup { itemId, itemType ->
+                if (itemType.trim().equals(MangaContentType, ignoreCase = true) || parseMangaIdentity(itemId) != null) {
+                    val lookupType = itemType.trim().takeIf { it.equals(MangaContentType, ignoreCase = true) } ?: MangaContentType
+                    localState.containsLibraryItem(itemId, lookupType)
+                } else {
+                    providerLookup.contains(itemId, itemType) || localState.containsLibraryItem(itemId, itemType)
+                }
+            }
+        }
 
-        val keys = localState.keys()
-        return LibraryMembershipLookup { itemId, itemType -> libraryItemKey(itemId, itemType) in keys }
+        return LibraryMembershipLookup { itemId, itemType ->
+            localState.containsLibraryItem(itemId, itemType)
+        }
     }
 
-    fun savedItem(id: String): LibraryItem? {
+    fun savedItem(id: String): LibraryItem? = savedItem(id, type = null)
+
+    fun savedItem(id: String, type: String?): LibraryItem? {
         ensureLoaded()
+
+        val mangaType = type?.trim()?.equals(MangaContentType, ignoreCase = true) == true ||
+            parseMangaIdentity(id) != null
+        if (mangaType) {
+            val lookupType = type?.trim()?.takeIf { it.equals(MangaContentType, ignoreCase = true) } ?: MangaContentType
+            return localState.findLibraryItem(id, lookupType) ?: localState.findById(id)
+        }
 
         activeLibraryProvider()?.let { provider -> return provider.find(id) }
 
-        return localState.findById(id)
+        return if (type != null) localState.findLibraryItem(id, type) else localState.findById(id)
     }
 
-    fun libraryListTabs(item: LibraryItem? = null): List<TrackingLibraryTab> =
-        libraryTabsWithLocal(
+    fun libraryListTabs(item: LibraryItem? = null): List<TrackingLibraryTab> {
+        if (item != null && item.isManga) return localMangaStatusTabs()
+        return libraryTabsWithLocal(
             TrackingProviderRegistry.connectedLibraryProviders()
                 .flatMap { provider -> provider.snapshot().tabs },
         ).filter { tab ->
             item == null || (tab.supportsContentType(item.type) && (!item.isServerItem || tab.providerId == null))
         }
+    }
 
     internal fun listManagementContext(): LibraryManagementContext? {
         val source = effectiveLibrarySourceMode()
@@ -456,7 +503,11 @@ object LibraryRepository {
 
     suspend fun getMembershipSnapshot(item: LibraryItem): Map<String, Boolean> {
         ensureLoaded()
-        val localStatus = localState.find(item.id, item.type)?.effectiveStatus
+        val existing = localState.findLibraryItem(item.id, item.type)
+        val localStatus = existing?.effectiveStatus
+        if (item.isLocalOnlyLibraryItem) {
+            return localMangaLibraryMembership(localStatus)
+        }
         val memberships = linkedMapOf<String, Boolean>()
         if (!item.isServerItem) {
             TrackingProviderRegistry.connectedLibraryProviders().forEach { provider ->
@@ -481,6 +532,7 @@ object LibraryRepository {
     }
 
     private inline fun <T> withAddonLibraryEvent(id: String, type: String, mutation: () -> T): T {
+        if (isLocalOnlySyncTarget(id, type)) return mutation()
         if (!AddonEventDispatcher.hasEnabledAddonFor(ADDON_LIBRARY_RESOURCE)) return mutation()
         val wasSaved = isSaved(id, type)
         val result = mutation()
@@ -503,22 +555,32 @@ object LibraryRepository {
         updateLocal: Boolean,
     ): TrackingMembershipApplyResult {
         ensureLoaded()
-        val localDesired = selectedLocalLibraryStatus(desiredMembership)
-        val currentLocalStatus = localState.find(item.id, item.type)?.effectiveStatus
+        val localDesired = if (item.isManga) {
+            selectedLocalMangaLibraryStatus(desiredMembership)
+                ?: selectedLocalLibraryStatus(desiredMembership)
+        } else {
+            selectedLocalLibraryStatus(desiredMembership)
+        }
+        val currentLocalItem = localState.findLibraryItem(item.id, item.type)
+        val currentLocalStatus = currentLocalItem?.effectiveStatus
         val profileId = localState.snapshot().token.profileId
-        val requestedChanges = TrackingProviderRegistry.connectedLibraryProviders()
-            .filter { provider -> targetProviderIds == null || provider.providerId in targetProviderIds }
-            .mapNotNull { provider ->
-                val providerListKeys = provider.snapshot().tabs.mapTo(mutableSetOf(), TrackingLibraryTab::key)
-                val providerMembership = desiredMembership.filterKeys(providerListKeys::contains)
-                providerMembership.takeIf { membership -> membership.isNotEmpty() }?.let { membership ->
-                    provider to membership
+        val requestedChanges = if (item.isLocalOnlyLibraryItem) {
+            emptyList()
+        } else {
+            TrackingProviderRegistry.connectedLibraryProviders()
+                .filter { provider -> targetProviderIds == null || provider.providerId in targetProviderIds }
+                .mapNotNull { provider ->
+                    val providerListKeys = provider.snapshot().tabs.mapTo(mutableSetOf(), TrackingLibraryTab::key)
+                    val providerMembership = desiredMembership.filterKeys(providerListKeys::contains)
+                    providerMembership.takeIf { membership -> membership.isNotEmpty() }?.let { membership ->
+                        provider to membership
+                    }
                 }
-            }
+        }
         if (item.isServerItem && requestedChanges.any { (_, membership) -> membership.values.any { it } }) {
             throw IllegalStateException(getString(Res.string.library_server_title_unsupported))
         }
-        val providerChanges = if (item.isServerItem) emptyList() else requestedChanges
+        val providerChanges = if (item.isServerItem || item.isLocalOnlyLibraryItem) emptyList() else requestedChanges
         val requiredConfirmations = providerChanges.mapNotNull { (provider, providerMembership) ->
             provider.membershipRemovalConfirmation(item, providerMembership)
                 ?.takeUnless { confirmation -> confirmation.providerId in confirmedRemovalProviders }
@@ -533,8 +595,25 @@ object LibraryRepository {
                 requiredRemovalConfirmations = requiredConfirmations,
             )
         }
-        if (updateLocal && desiredMembership.keys.any(::isLocalLibraryStatusKey) && localDesired != currentLocalStatus) {
-            applyLocalStatus(item, localDesired)
+        val hasLocalMembershipKeys = desiredMembership.keys.any { key ->
+            isLocalLibraryStatusKey(key) || isLocalMangaStatusKey(key)
+        }
+        val bindingMigrationNeeded = item.isManga &&
+            item.mangaIdentity?.isSourceBound == true &&
+            currentLocalItem != null &&
+            libraryItemKey(currentLocalItem.id, currentLocalItem.type) != libraryItemKey(item.id, item.type)
+        val nextLocalStatus = when {
+            localDesired != currentLocalStatus -> localDesired
+            bindingMigrationNeeded && localDesired != null -> localDesired
+            bindingMigrationNeeded && currentLocalStatus != null -> currentLocalStatus
+            else -> null
+        }
+        val shouldApplyLocalStatus = updateLocal && hasLocalMembershipKeys &&
+            (localDesired != currentLocalStatus || bindingMigrationNeeded)
+        if (shouldApplyLocalStatus && nextLocalStatus != null) {
+            applyLocalStatus(item, nextLocalStatus)
+        } else if (shouldApplyLocalStatus && localDesired == null && currentLocalStatus != null) {
+            applyLocalStatus(item, null)
         }
 
         var firstFailure: Throwable? = null
@@ -560,10 +639,31 @@ object LibraryRepository {
     }
 
     private fun applyLocalStatus(item: LibraryItem, status: TrackingListStatus?) {
-        val existing = localState.find(item.id, item.type)
+        val existing = localState.findLibraryItem(item.id, item.type)
         when {
-            status == null -> remove(item.id, item.type)
+            status == null -> if (existing != null) {
+                remove(existing.id, existing.type)
+            } else {
+                remove(item.id, item.type)
+            }
             existing == null -> save(item.copy(status = status, statusUpdatedAt = 0L))
+            libraryItemKey(existing.id, existing.type) != libraryItemKey(item.id, item.type) &&
+                item.mangaIdentity?.isSourceBound == true -> {
+                val snapshot = localState.upsert(
+                    item.copy(
+                        savedAtEpochMs = existing.savedAtEpochMs,
+                        status = status,
+                        statusUpdatedAt = if (status != existing.effectiveStatus) {
+                            maxOf(LibraryClock.nowEpochMs(), existing.statusUpdatedAt + 1L)
+                        } else {
+                            existing.statusUpdatedAt
+                        },
+                    ),
+                )
+                persist(snapshot)
+                publish()
+                pushToServer(snapshot)
+            }
             else -> applyStatusChanges(
                 listOf(
                     LibraryStatusChange(
@@ -610,11 +710,20 @@ object LibraryRepository {
         confirmedRemovalProviders: Set<TrackingProviderId>,
     ): TrackingMembershipApplyResult {
         ensureLoaded()
-        val targetProvider = TrackingProviderRegistry.connectedLibraryProviders()
-            .firstOrNull { provider -> provider.snapshot().tabs.any { tab -> tab.key == listKey } }
-        val isLocalList = isLocalLibraryStatusKey(listKey)
+        val targetProvider = if (item.isLocalOnlyLibraryItem) {
+            null
+        } else {
+            TrackingProviderRegistry.connectedLibraryProviders()
+                .firstOrNull { provider -> provider.snapshot().tabs.any { tab -> tab.key == listKey } }
+        }
+        val isLocalList = isLocalLibraryStatusKey(listKey) || isLocalMangaStatusKey(listKey)
         val currentMembership = if (isLocalList) {
-            localLibraryMembership(localState.find(item.id, item.type)?.effectiveStatus)
+            val localStatus = localState.findLibraryItem(item.id, item.type)?.effectiveStatus
+            if (item.isManga || isLocalMangaStatusKey(listKey)) {
+                localMangaLibraryMembership(localStatus)
+            } else {
+                localLibraryMembership(localStatus)
+            }
         } else {
             targetProvider?.membership(item).orEmpty()
         }
@@ -667,10 +776,18 @@ object LibraryRepository {
                         libraryItemKey(item.id, item.type)
                     }
                     val upsertItems = snapshot.pendingUpsertKeys.mapNotNull { key ->
-                        itemsByKey[libraryItemKey(key.contentId, key.contentType)]
-                    }.filterNot { ServerItemRef.isServerId(it.id) }
+                        val item = itemsByKey[libraryItemKey(key.contentId, key.contentType)]
+                        if (item == null || isLocalOnlySyncTarget(item.id, item.type)) null else item
+                    }
+                    val deleteKeys = snapshot.pendingDeleteKeys.filterNot { key ->
+                        isLocalOnlySyncTarget(key.contentId, key.contentType)
+                    }
+                    if (upsertItems.isEmpty() && deleteKeys.isEmpty()) {
+                        localState.markPushCompleted(snapshot)?.let(::persist)
+                        return
+                    }
                     syncAdapter.pushItems(profileId, upsertItems)
-                    syncAdapter.deleteItems(profileId, snapshot.pendingDeleteKeys.filterNot { ServerItemRef.isServerId(it.contentId) })
+                    syncAdapter.deleteItems(profileId, deleteKeys)
                     localState.markPushCompleted(snapshot)?.let(::persist)
                     log.i {
                         "Library delta push completed profile=$profileId " +
@@ -704,10 +821,15 @@ object LibraryRepository {
         val sourceMode = effectiveLibrarySourceMode()
         activeLibraryProvider(sourceMode)?.let { provider ->
             val providerSnapshot = provider.snapshot()
+            val providerItems = providerSnapshot.items.filterNot { it.isManga }
+            val providerSections = providerSnapshot.sections.map { section ->
+                section.copy(items = section.items.filterNot { it.isManga })
+            }.filter { section -> section.items.isNotEmpty() }
+            val localMangaItems = localSnapshot.items.filter { it.isManga }
             val newUiState = LibraryUiState(
                 sourceMode = sourceMode,
-                items = providerSnapshot.items,
-                sections = providerSnapshot.sections,
+                items = (providerItems + localMangaItems).sortedByDescending { it.savedAtEpochMs },
+                sections = providerSections + localMangaStatusSections(localMangaItems),
                 isLoaded = providerSnapshot.hasLoaded,
                 isLoading = providerSnapshot.isLoading,
                 errorMessage = providerSnapshot.errorMessage,
@@ -720,7 +842,7 @@ object LibraryRepository {
 
         val items = localSnapshot.items
             .sortedByDescending { it.savedAtEpochMs }
-        val sections = localLibraryStatusSections(items)
+        val sections = localLibrarySections(items)
 
         val newUiState = LibraryUiState(
             sourceMode = LibrarySourceMode.LOCAL,
@@ -801,6 +923,13 @@ object LibraryRepository {
 
 private val LibraryItem.isServerItem: Boolean
     get() = ServerItemRef.isServerId(id)
+
+internal fun isLocalOnlySyncTarget(id: String, type: String?): Boolean {
+    val normalizedType = type?.trim()?.lowercase()
+    return normalizedType == MangaContentType ||
+        ServerItemRef.isServerId(id) ||
+        parseMangaIdentity(id) != null
+}
 
 internal fun libraryTabsWithLocal(providerTabs: List<TrackingLibraryTab>): List<TrackingLibraryTab> =
     localLibraryStatusTabs() + providerTabs

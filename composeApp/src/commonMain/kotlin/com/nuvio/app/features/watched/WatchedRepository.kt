@@ -12,6 +12,7 @@ import com.nuvio.app.features.addons.AddonLibraryAction
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.manga.isMangaContent
 import com.nuvio.app.features.profiles.ProfilePreload
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerWatched
@@ -635,6 +636,10 @@ object WatchedRepository {
         var ignoredCount = 0
 
         events.forEach { event ->
+            if (isMangaContent(event.contentType, event.contentId)) {
+                ignoredCount += 1
+                return@forEach
+            }
             val key = watchedItemKey(event.contentType, event.contentId, event.season, event.episode)
             when (event.operation.lowercase()) {
                 watchedDeltaOperationUpsert -> {
@@ -874,7 +879,9 @@ object WatchedRepository {
     }
 
     private fun emitAddonWatchedEvents(items: Collection<WatchedItem>, action: AddonLibraryAction) {
-        items.groupBy { it.type to it.id }.forEach { (key, groupItems) ->
+        items
+            .filterNot { item -> isMangaContent(item.type, item.id) }
+            .groupBy { it.type to it.id }.forEach { (key, groupItems) ->
             val (type, id) = key
             if (groupItems.any { !it.isEpisode }) {
                 AddonEventDispatcher.library(type = type, id = id, action = action)
@@ -1113,7 +1120,7 @@ object WatchedRepository {
     ) {
         val profileId = currentProfileId
         val operationGeneration = profileGeneration
-        if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) ServerWatched.mirror(items, played = true)
+        if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) ServerWatched.mirror(items.filterNot { isMangaContent(it.type, it.id) }, played = true)
         accountScopeSnapshot().launch {
             runCatching {
                 if (items.isEmpty()) return@runCatching
@@ -1127,8 +1134,7 @@ object WatchedRepository {
                     recordSuccessfulPush(
                         profileId = profileId,
                         operationGeneration = operationGeneration,
-                        items = items,
-                    )
+                        items = items.filterNot { isMangaContent(it.type, it.id) },
                 }
             }.onFailure { e ->
                 log.e(e) { "Failed to push watched items" }
@@ -1142,7 +1148,7 @@ object WatchedRepository {
         trackerHistorySync: WatchedTrackerHistorySync,
     ) {
         val profileId = currentProfileId
-        if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) ServerWatched.mirror(items, played = false)
+        if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) ServerWatched.mirror(items.filterNot { isMangaContent(it.type, it.id) }, played = false)
         accountScopeSnapshot().launch {
             runCatching {
                 if (items.isEmpty()) return@runCatching
@@ -1344,13 +1350,14 @@ object WatchedRepository {
         trackerHistorySync: WatchedTrackerHistorySync,
         source: WatchProgressSource,
     ): WatchedPushOutcome {
-        val (serverItems, items) = items.partition(ServerWatched::isServerItem)
+        val syncItems = items.filterNot { isMangaContent(it.type, it.id) }
+        val (serverItems, nonServerItems) = syncItems.partition(ServerWatched::isServerItem)
         if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) ServerWatched.apply(serverItems, played = true)
-        if (items.isEmpty()) return WatchedPushOutcome(nuvioSyncSucceeded = true)
+        if (syncItems.isEmpty()) return WatchedPushOutcome(nuvioSyncSucceeded = true)
         var nuvioSyncSucceeded = false
         val succeededTrackerProviderIds = linkedSetOf<TrackingProviderId>()
         try {
-            val nuvioItems = items.filter { it.isNuvioSyncEligible() }
+            val nuvioItems = nonServerItems.filter { it.isNuvioSyncEligible() }
             if (nuvioItems.isNotEmpty()) syncAdapter.push(profileId = profileId, items = nuvioItems)
             nuvioSyncSucceeded = true
         } catch (error: CancellationException) {
@@ -1362,7 +1369,7 @@ object WatchedRepository {
         if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) {
             TrackingProviderRegistry.connectedWatchedProviders().forEach { provider ->
                 try {
-                    provider.push(profileId = profileId, items = items)
+                    provider.push(profileId = profileId, items = nonServerItems)
                     succeededTrackerProviderIds += provider.providerId
                 } catch (error: CancellationException) {
                     throw error
@@ -1383,11 +1390,12 @@ object WatchedRepository {
         source: WatchProgressSource,
         trackerHistorySync: WatchedTrackerHistorySync,
     ) {
-        val (serverItems, items) = items.partition(ServerWatched::isServerItem)
+        val syncItems = items.filterNot { isMangaContent(it.type, it.id) }
+        val (serverItems, nonServerItems) = syncItems.partition(ServerWatched::isServerItem)
         ServerWatched.apply(serverItems, played = false)
-        if (items.isEmpty()) return
+        if (syncItems.isEmpty()) return
         try {
-            val nuvioItems = items.filter { it.isNuvioSyncEligible() }
+            val nuvioItems = nonServerItems.filter { it.isNuvioSyncEligible() }
             if (nuvioItems.isNotEmpty()) syncAdapter.delete(profileId = profileId, items = nuvioItems)
         } catch (error: CancellationException) {
             throw error
@@ -1398,7 +1406,7 @@ object WatchedRepository {
 
         TrackingProviderRegistry.connectedWatchedProviders().forEach { provider ->
             try {
-                provider.delete(profileId = profileId, items = items)
+                provider.delete(profileId = profileId, items = nonServerItems)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -1422,17 +1430,25 @@ internal data class WatchedSnapshotMerge(
     val dirtyKeys: Set<String>,
 )
 
-internal fun mergeWatchedSnapshot(
+internal fun watchedSyncItems(items: Collection<WatchedItem>): List<WatchedItem> =
+    items.filterNot { isMangaContent(it.type, it.id) }
     serverItems: Collection<WatchedItem>,
     localItems: Collection<WatchedItem>,
     dirtyKeys: Set<String>,
     acknowledgeDirtyByPresence: Boolean = false,
 ): WatchedSnapshotMerge {
+    val isManga = { item: WatchedItem -> isMangaContent(item.type, item.id) }
     val remoteByKey = serverItems
+        .filterNot(isManga)
         .map(WatchedItem::normalizedMarkedAt)
         .associateBy { watchedItemKey(it.type, it.id, it.season, it.episode) }
         .toMutableMap()
     val localByKey = localItems
+        .filterNot(isManga)
+        .map(WatchedItem::normalizedMarkedAt)
+        .associateBy { watchedItemKey(it.type, it.id, it.season, it.episode) }
+    val mangaLocalByKey = localItems
+        .filter(isManga)
         .map(WatchedItem::normalizedMarkedAt)
         .associateBy { watchedItemKey(it.type, it.id, it.season, it.episode) }
     val remainingDirtyKeys = dirtyKeys
@@ -1450,6 +1466,11 @@ internal fun mergeWatchedSnapshot(
         }
     }
 
+    // Local manga read state is local-only and must survive external snapshots, even when it is
+    // not dirty or present on the server. It is never acknowledged as a Nuvio sync push.
+    mangaLocalByKey.forEach { (key, item) -> remoteByKey[key] = item }
+    remainingDirtyKeys.removeAll(mangaLocalByKey.keys)
+
     return WatchedSnapshotMerge(
         items = remoteByKey,
         dirtyKeys = remainingDirtyKeys,
@@ -1462,7 +1483,8 @@ internal fun acknowledgeSuccessfulWatchedPush(
     pushedItems: Collection<WatchedItem>,
 ): Set<String> {
     val remainingDirtyKeys = dirtyKeys.toMutableSet()
-    pushedItems
+    val nonMangaPushed = pushedItems.filterNot { isMangaContent(it.type, it.id) }
+    nonMangaPushed
         .map(WatchedItem::normalizedMarkedAt)
         .forEach { pushedItem ->
             val key = watchedItemKey(

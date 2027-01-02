@@ -44,7 +44,64 @@ data class MangaResolvedSourceMatch(
     val chapter: SourceChapter get() = chapters[chapterIndex]
 }
 
+sealed interface ExactMangaSourceResult {
+    data class Found(val match: MangaResolvedSourceMatch) : ExactMangaSourceResult
+    data object SourceMissing : ExactMangaSourceResult
+    data object MangaUnavailable : ExactMangaSourceResult
+}
+
 object MangaSourceResolver {
+    /**
+     * Reopens the exact source binding stored with a manga entry. It never title-searches another
+     * source; when the stored source is missing/disabled or cannot load the stored manga the
+     * caller must show a recoverable error or an explicit source-selection fallback.
+     */
+    suspend fun resolveExactBoundSource(
+        manga: MangaDetails,
+        binding: MangaSourceBinding,
+        targetChapterNumber: Double?,
+    ): ExactMangaSourceResult {
+        val includeNsfw = !MangaExtensionsRepository.hideNsfw()
+        val extensions = try {
+            MangaSources.extensions(includeNsfw = includeNsfw)
+                .filter { it.trusted && it.error == null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val flatSources = extensions.flatMap { ext -> ext.sources.map { ext.name to it } }
+        val sourcePair = flatSources.firstOrNull { (_, source) -> source.id == binding.sourceId }
+            ?: return ExactMangaSourceResult.SourceMissing
+        val (extensionName, source) = sourcePair
+        val sourceManga = SourceManga(
+            url = binding.sourceMangaUrl,
+            title = manga.title.userPreferred,
+            thumbnail = manga.coverImage.extraLarge ?: manga.coverImage.large,
+        )
+        return try {
+            val sourceChapters = MangaSources.chapters(source.id, sourceManga)
+            if (sourceChapters.isEmpty()) {
+                ExactMangaSourceResult.MangaUnavailable
+            } else {
+                val (idx, _) = pickChapterIndex(sourceChapters, targetChapterNumber)
+                ExactMangaSourceResult.Found(
+                    MangaResolvedSourceMatch(
+                        extensionName = extensionName,
+                        source = source,
+                        manga = sourceManga,
+                        chapters = sourceChapters,
+                        chapterIndex = idx,
+                    ),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            ExactMangaSourceResult.MangaUnavailable
+        }
+    }
+
     /**
      * Resolves all working trusted sources for [manga], prioritizing [preferredSourceId]
      * so Continue Watching resumes on the last-used source first.
@@ -148,6 +205,7 @@ fun MangaAutoReaderHost(
     chapter: MangaChapterMeta,
     initialPage: Int = 0,
     preferredSourceId: Long? = null,
+    sourceBinding: MangaSourceBinding? = null,
     onClose: () -> Unit,
     onExtensionsClick: () -> Unit,
 ) {
@@ -156,6 +214,8 @@ fun MangaAutoReaderHost(
     var resolving by remember(manga.id, chapter.id) { mutableStateOf(true) }
     var noTrustedExtensions by remember(manga.id, chapter.id) { mutableStateOf(false) }
     var allFailed by remember(manga.id, chapter.id) { mutableStateOf(false) }
+    var boundFailure by remember(manga.id, chapter.id) { mutableStateOf<ExactMangaSourceResult?>(null) }
+    var allowOtherSourcesSearch by remember(manga.id, chapter.id) { mutableStateOf(false) }
     val discoveredSources = remember(manga.id, chapter.id) { mutableStateListOf<MangaResolvedSourceMatch>() }
     val failedSourceIds = remember(manga.id, chapter.id) { mutableSetOf<Long>() }
     var activeMatch by remember(manga.id, chapter.id) { mutableStateOf<MangaResolvedSourceMatch?>(null) }
@@ -168,15 +228,37 @@ fun MangaAutoReaderHost(
         resolving = true
         noTrustedExtensions = false
         allFailed = false
+        boundFailure = null
         discoveredSources.clear()
         failedSourceIds.clear()
         activeMatch = null
 
         val targetNum = chapter.number
+        val exactBinding = sourceBinding?.let { validMangaSourceBinding(it.sourceId, it.sourceMangaUrl) }
+        if (exactBinding != null && !allowOtherSourcesSearch) {
+            when (val exact = MangaSourceResolver.resolveExactBoundSource(manga, exactBinding, targetNum)) {
+                is ExactMangaSourceResult.Found -> {
+                    discoveredSources.add(exact.match)
+                    activeMatch = exact.match
+                    activeStartIndex = exact.match.chapterIndex
+                    activeStartPage = initialPage.coerceAtLeast(0)
+                    resolving = false
+                    return@LaunchedEffect
+                }
+                ExactMangaSourceResult.SourceMissing,
+                ExactMangaSourceResult.MangaUnavailable,
+                -> {
+                    boundFailure = exact
+                    resolving = false
+                    return@LaunchedEffect
+                }
+            }
+        }
+
         val (sorted, noExt) = MangaSourceResolver.resolveSources(
             manga = manga,
             targetChapterNumber = targetNum,
-            preferredSourceId = preferredSourceId,
+            preferredSourceId = preferredSourceId ?: exactBinding?.sourceId,
             onMatchFound = { match ->
                 if (discoveredSources.none { it.source.id == match.source.id }) {
                     discoveredSources.add(match)
@@ -245,6 +327,7 @@ fun MangaAutoReaderHost(
         MangaReader(
             sourceId = currentMatch.source.id,
             sourceName = currentMatch.source.name,
+            sourceMangaUrl = currentMatch.manga.url,
             chapters = currentMatch.chapters,
             start = activeStartIndex,
             onClose = onClose,
@@ -342,6 +425,58 @@ fun MangaAutoReaderHost(
                                     selected = true,
                                     onClick = onExtensionsClick,
                                 )
+                            }
+                        }
+                    }
+                    boundFailure != null -> {
+                        val missingSource = boundFailure == ExactMangaSourceResult.SourceMissing
+                        FrostedCard {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(22.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = if (missingSource) {
+                                        "Saved manga source is missing or disabled"
+                                    } else {
+                                        "Saved manga could not be loaded from its source"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    text = if (missingSource) {
+                                        "Re-enable the saved extension or explicitly search your other trusted sources."
+                                    } else {
+                                        "The saved source did not return this manga. Retry, or explicitly search other sources."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    textAlign = TextAlign.Center,
+                                )
+                                FrostedFilterPill(
+                                    label = "Retry",
+                                    selected = true,
+                                    onClick = { reload++ },
+                                )
+                                FrostedFilterPill(
+                                    label = "Search other sources",
+                                    selected = false,
+                                    onClick = {
+                                        allowOtherSourcesSearch = true
+                                        reload++
+                                    },
+                                )
+                                if (missingSource) {
+                                    FrostedFilterPill(
+                                        label = "Open Mihon Extensions",
+                                        selected = false,
+                                        onClick = onExtensionsClick,
+                                    )
+                                }
                             }
                         }
                     }

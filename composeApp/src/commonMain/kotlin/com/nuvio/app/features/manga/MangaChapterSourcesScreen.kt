@@ -83,6 +83,8 @@ fun MangaChapterSourcesScreen(
     if (readerMatch != null) {
         MangaReader(
             sourceId = readerMatch.source.id,
+            sourceName = readerMatch.source.name,
+            sourceMangaUrl = readerMatch.manga.url,
             chapters = readerMatch.chapters,
             start = readerMatch.chapterIndex,
             onClose = { activeReader = null },
