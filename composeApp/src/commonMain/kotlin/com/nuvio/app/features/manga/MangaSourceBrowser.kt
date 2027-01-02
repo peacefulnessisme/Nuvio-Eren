@@ -134,10 +134,10 @@ fun rankMangaCandidates(raw: List<SourceManga>, queries: List<String>): List<Sou
 internal fun sourceChapterIdentityKey(chapter: SourceChapter): String {
     if (chapter.url.isNotBlank()) return "url:${chapter.url}"
     return buildString {
-        append(name).append('\u001F')
-        append(number).append('\u001F')
-        append(volume.orEmpty()).append('\u001F')
-        append(scanlator.orEmpty())
+        append(chapter.name).append('\u001F')
+        append(chapter.number).append('\u001F')
+        append(chapter.volume.orEmpty()).append('\u001F')
+        append(chapter.scanlator.orEmpty())
     }
 }
 
@@ -160,7 +160,7 @@ fun mergeChapterPages(pages: List<List<SourceChapter>>): List<SourceChapter> {
 internal fun SourceChapter.toMangaChapterMeta(selection: MangaSourceSelection): MangaChapterMeta {
     val number = number
     val numberLabel = if (number != null) {
-        formatChapterNumber(number)
+        MangaMetadataService.formatChapterNumber(number)
     } else {
         name.trim().ifBlank { "Chapter" }
     }
@@ -172,7 +172,7 @@ internal fun SourceChapter.toMangaChapterMeta(selection: MangaSourceSelection): 
         volumeKey = volume ?: "all",
         volumeLabel = volume?.let { "V$it" },
         title = name.trim().ifBlank { "Chapter $numberLabel" },
-        releaseDate = formatUploadDate(dateUpload),
+        releaseDate = MangaMetadataService.formatUploadDate(dateUpload),
         description = null,
         thumbnailUrl = thumbnailUrl,
         sourceChapterUrl = url,

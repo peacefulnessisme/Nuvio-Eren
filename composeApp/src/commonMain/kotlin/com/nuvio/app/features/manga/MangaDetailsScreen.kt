@@ -356,7 +356,7 @@ private fun MangaDetailsContent(
             ?: progressEntry?.sourceBinding()
     }
     val browserScope = rememberCoroutineScope()
-    val browser = remember(mangaId) {
+    val browser = remember(manga.id) {
         MangaSourceBrowser(
             gateway = MangaSourcesGateway(),
             scope = browserScope,
@@ -376,6 +376,19 @@ private fun MangaDetailsContent(
         }.orEmpty()
     } else {
         metadataChapters
+    }
+    val animeProgress = richMeta?.animeProgress
+    val matchedChapter = remember(
+        allChapters,
+        animeProgress?.chapterNumber,
+        animeProgress?.chapterNumberLabel,
+    ) {
+        animeProgress?.let { progress ->
+            allChapters.firstOrNull { ch ->
+                (ch.number != null && kotlin.math.abs(ch.number - progress.chapterNumber) < 0.001) ||
+                    ch.numberLabel.equals(progress.chapterNumberLabel, ignoreCase = true)
+            }
+        }
     }
     val launchBinding = when (val state = chaptersState) {
         is MangaSourceChaptersState.Loaded -> state.selection.binding
@@ -1013,14 +1026,7 @@ private fun MangaDetailsContent(
             }
 
             // Anime-to-Manga Reading Progress Panel ("Where the Anime Left Off")
-            val animeProgress = richMeta?.animeProgress
             if (animeProgress != null) {
-                val matchedChapter = remember(allChapters, animeProgress.chapterNumber, animeProgress.chapterNumberLabel) {
-                    allChapters.firstOrNull { ch ->
-                        (ch.number != null && kotlin.math.abs(ch.number - animeProgress.chapterNumber) < 0.001) ||
-                            ch.numberLabel.equals(animeProgress.chapterNumberLabel, ignoreCase = true)
-                    }
-                }
                 // With an explicit source, never fabricate a chapter that the source does not list.
                 if (!explicitSourceActive || matchedChapter != null) {
                     item(key = "anime-left-off") {

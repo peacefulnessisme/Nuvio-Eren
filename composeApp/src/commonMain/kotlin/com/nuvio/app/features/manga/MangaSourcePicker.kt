@@ -1,5 +1,7 @@
 package com.nuvio.app.features.manga
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,11 +14,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Dialog
-import androidx.compose.material3.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -95,7 +96,7 @@ fun MangaSourcePicker(
                             )
                         }
                         FrostedCircleButton(
-                            icon = Close,
+                            icon = Icons.Rounded.Close,
                             contentDescription = "Close",
                             size = 38.dp,
                             iconSize = 18.dp,
@@ -118,7 +119,7 @@ fun MangaSourcePicker(
                         },
                         leadingIcon = {
                             Icon(
-                                imageVector = androidx.compose.material.icons.rounded.Search,
+                                imageVector = Icons.Rounded.Search,
                                 contentDescription = null,
                                 tint = Color.White.copy(alpha = 0.55f),
                             )
@@ -314,7 +315,7 @@ private fun SourceCurrentRow(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = androidx.compose.material.icons.automirrored.rounded.MenuBook,
+                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier.size(20.dp),
@@ -364,7 +365,7 @@ private fun SourceCurrentRow(
             )
         }
         Icon(
-            imageVector = ChevronRight,
+            imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,
             tint = Color.White.copy(alpha = 0.7f),
             modifier = Modifier.size(20.dp),

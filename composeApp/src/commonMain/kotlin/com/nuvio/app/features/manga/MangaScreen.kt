@@ -269,6 +269,7 @@ fun MangaScreen(
                 searchOpen = false
             },
             onMangaClick = onMangaClick,
+            onMangaLongClick = onMangaLongClick,
         )
         return
     }
@@ -409,6 +410,7 @@ private fun MangaDedicatedSearchView(
     onRetry: () -> Unit,
     onClose: () -> Unit,
     onMangaClick: (Manga) -> Unit,
+    onMangaLongClick: (Manga) -> Unit = {},
 ) {
     val side = MaterialTheme.nuvio.spacing.screenHorizontal
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
