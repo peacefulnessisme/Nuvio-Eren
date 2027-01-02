@@ -70,6 +70,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,9 +105,12 @@ import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.rememberArtworkBackdrop
+import com.nuvio.app.core.ui.rememberArtworkDominantColor
+import com.nuvio.app.core.ui.dominantBackdropBlendColor
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaPerson
+import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.components.DetailCastSection
 import com.nuvio.app.features.details.components.ExpandableDescription
@@ -475,34 +481,64 @@ private fun MangaDetailsContent(
         )
     }
 
-    // The manga detail page always uses Nuvio's original Cinematic backdrop rendering
-    // (MetaDetailsScreen.kt, MetaScreenBackgroundMode.Cinematic branch), independently
-    // of the user's detail-page background mode setting.
-    val cinematicBackdropEnabled = !heroImage.isNullOrBlank()
+    // Mirrors the original phone detail page background composition
+    // (MetaDetailsScreen.kt) for every Background Mode.
+    val backgroundMode = metaSettings.backgroundMode
+    val backdropUrl = heroImage
+    val cinematicBackground = backgroundMode == MetaScreenBackgroundMode.Cinematic &&
+        !backdropUrl.isNullOrBlank()
+    val dominantColorEnabled = backgroundMode == MetaScreenBackgroundMode.DominantColor &&
+        !backdropUrl.isNullOrBlank()
     val cinematicArtworkBackdrop = rememberNuvioBackdrop()
     val cinematicBackdrop = rememberArtworkBackdrop(
-        imageUrl = heroImage.takeIf { cinematicBackdropEnabled },
-        enabled = cinematicBackdropEnabled,
+        imageUrl = backdropUrl.takeIf { cinematicBackground },
+        enabled = cinematicBackground,
     )
+    val extractedDominantColor = rememberArtworkDominantColor(
+        url = backdropUrl,
+        enabled = dominantColorEnabled,
+    )
+    val dominantBackdropTargetColor = if (dominantColorEnabled && extractedDominantColor != null) {
+        dominantBackdropBlendColor(extractedDominantColor, MaterialTheme.colorScheme.background)
+    } else {
+        MaterialTheme.colorScheme.background
+    }
+    val dominantBackdropColor by animateColorAsState(
+        targetValue = dominantBackdropTargetColor,
+        animationSpec = tween(
+            durationMillis = 320,
+            easing = LinearOutSlowInEasing,
+        ),
+        label = "manga_dominant_backdrop_color",
+    )
+    val heroGradientColor = dominantBackdropColor.takeIf { dominantColorEnabled }
+        ?: MaterialTheme.colorScheme.background
+    val cinematicGlassEnabled = backgroundMode == MetaScreenBackgroundMode.Cinematic
 
     Box(Modifier.fillMaxSize().background(background)) {
-        if (cinematicBackdropEnabled) {
-            // Mirrors the original detail page cinematic background
-            // (MetaDetailsScreen.kt, MetaScreenBackgroundMode.Cinematic branch).
-            ArtworkBackdrop(
-                image = cinematicBackdrop,
-                modifier = Modifier.nuvioBackdropSource(cinematicArtworkBackdrop),
-                scrim = SolidColor(MaterialTheme.colorScheme.background.copy(alpha = 0.36f)),
+        when (backgroundMode) {
+            MetaScreenBackgroundMode.Cinematic -> if (cinematicBackground) {
+                // Mirrors the original detail page cinematic background
+                // (MetaDetailsScreen.kt, MetaScreenBackgroundMode.Cinematic branch).
+                ArtworkBackdrop(
+                    image = cinematicBackdrop,
+                    modifier = Modifier.nuvioBackdropSource(cinematicArtworkBackdrop),
+                    scrim = SolidColor(MaterialTheme.colorScheme.background.copy(alpha = 0.36f)),
+                )
+            }
+            MetaScreenBackgroundMode.DominantColor -> Box(
+                Modifier.fillMaxSize().background(dominantBackdropColor),
             )
+            MetaScreenBackgroundMode.Normal -> Unit
         }
         CompositionLocalProvider(
-            LocalLiquidGlassBackdrop provides cinematicArtworkBackdrop,
+            LocalLiquidGlassBackdrop provides if (cinematicGlassEnabled) cinematicArtworkBackdrop else null,
         ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (!cinematicBackdropEnabled) Modifier.background(background) else Modifier),
+                    .then(if (backgroundMode == MetaScreenBackgroundMode.Normal) Modifier.background(background) else Modifier),
                 contentPadding = PaddingValues(bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -518,17 +554,39 @@ private fun MangaDetailsContent(
                                 alignment = Alignment.TopCenter,
                             )
                         }
+                        // Manga top scrim (preserved).
                         Box(
                             Modifier.fillMaxSize().background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.28f),
-                                        Color.Transparent,
-                                        background.copy(alpha = 0.72f),
-                                        background,
+                                    colorStops = arrayOf(
+                                        0f to Color.Black.copy(alpha = 0.28f),
+                                        1f / 3f to Color.Transparent,
                                     ),
                                 ),
                             ),
+                        )
+                        // Original phone hero fade: bottom-aligned 320dp with the original
+                        // stops, ending exactly at the hero bottom edge in the page color
+                        // (MaterialTheme.colorScheme.background, or the dominant blend in
+                        // Dominant Color mode) so the hero and body compose seamlessly.
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(320.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.00f to Color.Transparent,
+                                            0.16f to heroGradientColor.copy(alpha = 0.04f),
+                                            0.32f to heroGradientColor.copy(alpha = 0.14f),
+                                            0.50f to heroGradientColor.copy(alpha = 0.34f),
+                                            0.68f to heroGradientColor.copy(alpha = 0.62f),
+                                            0.84f to heroGradientColor.copy(alpha = 0.84f),
+                                            1.00f to heroGradientColor,
+                                        ),
+                                    ),
+                                ),
                         )
                         Row(
                             modifier = Modifier

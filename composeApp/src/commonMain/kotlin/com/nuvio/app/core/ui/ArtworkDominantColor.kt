@@ -133,3 +133,17 @@ private suspend fun sampleArtworkDominantColor(
     ArtworkDominantColorCache.put(url, resolved)
     return resolved
 }
+
+/** Blends [backgroundColor] toward the artwork's dominant color; shared with the detail page dominant backdrop. */
+internal fun dominantBackdropBlendColor(dominantColor: Color, backgroundColor: Color): Color =
+    backgroundColor.blendTowards(dominantColor, fraction = 0.42f)
+
+internal fun Color.blendTowards(target: Color, fraction: Float): Color {
+    val clamped = fraction.coerceIn(0f, 1f)
+    return Color(
+        red = red + (target.red - red) * clamped,
+        green = green + (target.green - green) * clamped,
+        blue = blue + (target.blue - blue) * clamped,
+        alpha = alpha + (target.alpha - alpha) * clamped,
+    )
+}
