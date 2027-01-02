@@ -623,7 +623,7 @@ private fun MangaDetailsContent(
         Modifier.fillMaxSize()
             .background(background)
             .onGloballyPositioned { coords ->
-                outerBoxTopPx = coords.localToGlobal(Offset.Zero).y
+                outerBoxTopPx = coords.localToRoot(Offset.Zero).y
             },
     ) {
         when (backgroundMode) {
@@ -683,7 +683,7 @@ private fun MangaDetailsContent(
                     Box(
                         Modifier.fillMaxWidth().height(420.dp)
                             .onGloballyPositioned { coords ->
-                                heroBottomPx = coords.localToGlobal(Offset(0f, coords.size.height)).y
+                                heroBottomPx = coords.localToRoot(Offset(0f, coords.size.height.toFloat())).y
                             },
                     ) {
                         if (heroImage != null) {

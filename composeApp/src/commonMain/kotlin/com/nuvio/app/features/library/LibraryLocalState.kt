@@ -5,6 +5,7 @@ import com.nuvio.app.features.library.sync.LibrarySyncKey
 import com.nuvio.app.features.library.sync.toLibrarySyncKey
 import com.nuvio.app.features.manga.MangaContentType
 import com.nuvio.app.features.manga.canonicalMangaIdentityId
+import com.nuvio.app.features.manga.isManga
 import com.nuvio.app.features.manga.mangaIdentity
 import com.nuvio.app.features.manga.mangaIdentityForId
 import kotlinx.atomicfu.locks.SynchronizedObject
@@ -178,10 +179,10 @@ internal class LibraryLocalState {
         this.snapshotVersion = snapshotVersion
         val pendingUpserts = pendingUpsertKeys
             .mapNotNull { key -> key.normalizedSyncKey().takeIf(::isSyncableLibrarySyncKey) }
-            .associateBy { libraryItemKey(it.contentId, it.contentType) }
+            .associateByTo(mutableMapOf()) { libraryItemKey(it.contentId, it.contentType) }
         val pendingDeletes = pendingDeleteKeys
             .mapNotNull { key -> key.normalizedSyncKey().takeIf(::isSyncableLibrarySyncKey) }
-            .associateBy { libraryItemKey(it.contentId, it.contentType) }
+            .associateByTo(mutableMapOf()) { libraryItemKey(it.contentId, it.contentType) }
         pendingUpsertKeysByKey = pendingUpserts.filterToExistingItems(itemsById)
         pendingDeleteKeysByKey = pendingDeletes
             .filterToExistingItems(itemsById)
