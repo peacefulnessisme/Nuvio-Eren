@@ -100,6 +100,7 @@ private const val MANGA_HERO_LIMIT = 10
 fun MangaScreen(
     modifier: Modifier = Modifier,
     onMangaClick: (Manga) -> Unit = {},
+    onMangaLongClick: (Manga) -> Unit = {},
     onExtensionsClick: () -> Unit = {},
     onContinueWatchingClick: ((ContinueWatchingItem) -> Unit)? = null,
     onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
@@ -366,6 +367,7 @@ fun MangaScreen(
                                 imageUrl = item.coverImage.extraLarge ?: item.coverImage.large,
                                 detailLine = item.startDate?.year?.toString(),
                                 onClick = { onMangaClick(item) },
+                                onLongClick = { onMangaLongClick(item) },
                             )
                         }
                     }
@@ -552,13 +554,14 @@ private fun MangaDedicatedSearchView(
                     detailLine = item.startDate?.year?.toString(),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { onMangaClick(item) },
+                    onLongClick = { onMangaLongClick(item) },
                 )
             }
         }
     }
 }
 
-private fun Manga.toHeroMetaPreview(logoUrl: String? = null): MetaPreview {
+internal fun Manga.toHeroMetaPreview(logoUrl: String? = null): MetaPreview {
     val displayTitle = title.english?.takeIf { it.isNotBlank() }
         ?: title.userPreferred.takeIf { it.isNotBlank() }
         ?: title.romaji.orEmpty()

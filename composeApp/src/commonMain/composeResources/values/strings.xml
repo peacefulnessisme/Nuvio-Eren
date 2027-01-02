@@ -720,6 +720,8 @@
     <string name="hero_add_to_library">Add to library</string>
     <string name="hero_mark_unwatched">Mark as unwatched</string>
     <string name="hero_mark_watched">Mark as watched</string>
+    <string name="hero_mark_unread">Mark as Unread</string>
+    <string name="hero_mark_read">Mark as Read</string>
     <string name="hero_remove_from_library">Remove from library</string>
     <string name="library_added_toast">Added to library</string>
     <string name="library_added_to_status">Added to %1$s</string>

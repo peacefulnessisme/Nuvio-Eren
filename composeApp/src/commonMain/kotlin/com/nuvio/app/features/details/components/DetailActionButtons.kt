@@ -592,7 +592,7 @@ private val TabletPortraitActionsMaxWidth = 520.dp
 private val TabletRatingStarSize = 34.dp
 
 @Composable
-private fun DetailIconActionRow(
+internal fun DetailIconActionRow(
     actions: List<DetailSecondaryAction>,
     preferredSize: Dp,
     preferredSpacing: Dp,

@@ -156,6 +156,7 @@ internal data class AppTabActions(
     val onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     val onPosterClick: ((MetaPreview) -> Unit)? = null,
     val onMangaClick: (Manga) -> Unit = {},
+    val onMangaLongClick: ((Manga) -> Unit)? = null,
     val onMangaExtensionsClick: () -> Unit = {},
     val onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     val onLibraryPosterClick: ((LibraryItem) -> Unit)? = null,
@@ -257,6 +258,7 @@ internal fun AppTabHost(
                 MangaScreen(
                     modifier = Modifier.fillMaxSize(),
                     onMangaClick = actions.onMangaClick,
+                    onMangaLongClick = actions.onMangaLongClick ?: {},
                     onExtensionsClick = actions.onMangaExtensionsClick,
                     onContinueWatchingClick = actions.onContinueWatchingClick,
                     onContinueWatchingLongPress = actions.onContinueWatchingLongPress,

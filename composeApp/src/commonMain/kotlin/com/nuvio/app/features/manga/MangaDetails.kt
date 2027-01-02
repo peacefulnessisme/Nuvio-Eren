@@ -107,6 +107,8 @@ data class MangaChapterMeta(
     val description: String?,
     val thumbnailUrl: String?,
     val rating: MangaExternalRating? = null,
+    /** Set for source-backed chapters so the reader can reopen the exact chapter URL/version. */
+    val sourceChapterUrl: String? = null,
 )
 
 data class AnimeAdaptationProgress(

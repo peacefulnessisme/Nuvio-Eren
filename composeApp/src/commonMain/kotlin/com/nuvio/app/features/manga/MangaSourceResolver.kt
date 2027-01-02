@@ -238,9 +238,15 @@ fun MangaAutoReaderHost(
         if (exactBinding != null && !allowOtherSourcesSearch) {
             when (val exact = MangaSourceResolver.resolveExactBoundSource(manga, exactBinding, targetNum)) {
                 is ExactMangaSourceResult.Found -> {
-                    discoveredSources.add(exact.match)
-                    activeMatch = exact.match
-                    activeStartIndex = exact.match.chapterIndex
+                    val exactMatch = if (chapter.sourceChapterUrl.isNullOrBlank()) {
+                        exact.match
+                    } else {
+                        val exactIndex = exact.match.chapters.indexOfFirst { it.url == chapter.sourceChapterUrl }
+                        if (exactIndex >= 0) exact.match.copy(chapterIndex = exactIndex) else exact.match
+                    }
+                    discoveredSources.add(exactMatch)
+                    activeMatch = exactMatch
+                    activeStartIndex = exactMatch.chapterIndex
                     activeStartPage = initialPage.coerceAtLeast(0)
                     resolving = false
                     return@LaunchedEffect

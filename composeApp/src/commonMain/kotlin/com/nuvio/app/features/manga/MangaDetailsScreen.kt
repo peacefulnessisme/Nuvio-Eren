@@ -43,8 +43,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.PlaylistAddCheckCircle
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -87,9 +89,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.ArtworkBackdrop
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
@@ -118,7 +122,10 @@ import com.nuvio.app.features.details.MetaPerson
 import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.components.DetailCastSection
+import com.nuvio.app.features.details.components.DetailIconActionRow
+import com.nuvio.app.features.details.components.DetailSecondaryAction
 import com.nuvio.app.features.details.components.ExpandableDescription
+import com.nuvio.app.features.details.components.libraryActionPainter
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.PendingTrackingMembershipRemoval
 import com.nuvio.app.features.library.TrackingMembershipRemovalConfirmationHost
@@ -152,6 +159,7 @@ fun MangaDetailsScreen(
     onBack: () -> Unit,
     onMangaClick: (Manga) -> Unit,
     onExtensionsClick: () -> Unit = {},
+    onDownloadClick: (() -> Unit)? = null,
     autoResume: Boolean = false,
     sourceBinding: MangaSourceBinding? = null,
 ) {
@@ -276,6 +284,7 @@ fun MangaDetailsScreen(
                 },
                 onRefresh = { retry++ },
                 onExtensionsClick = onExtensionsClick,
+                onDownloadClick = onDownloadClick,
                 sourceBinding = sourceBinding,
             )
         }
@@ -317,6 +326,7 @@ private fun MangaDetailsContent(
     onLaunchChapter: (MangaChapterMeta, Int, MangaSourceBinding?) -> Unit,
     onRefresh: () -> Unit,
     onExtensionsClick: () -> Unit,
+    onDownloadClick: (() -> Unit)? = null,
     sourceBinding: MangaSourceBinding? = null,
 ) {
     val side = MaterialTheme.nuvio.spacing.screenHorizontal
@@ -344,6 +354,42 @@ private fun MangaDetailsContent(
     val effectiveSourceBinding = remember(sourceBinding, progressEntry?.lastSourceId, progressEntry?.lastSourceUrl) {
         sourceBinding?.let { validMangaSourceBinding(it.sourceId, it.sourceMangaUrl) }
             ?: progressEntry?.sourceBinding()
+    }
+    val browserScope = rememberCoroutineScope()
+    val browser = remember(mangaId) {
+        MangaSourceBrowser(
+            gateway = MangaSourcesGateway(),
+            scope = browserScope,
+            manga = manga,
+            cover = cover,
+            includeNsfw = !MangaExtensionsRepository.hideNsfw(),
+        )
+    }
+    val chaptersState by browser.chapters.collectAsState()
+    val explicitSourceActive = chaptersState !is MangaSourceChaptersState.Idle
+    val loadedSourceChapters = chaptersState as? MangaSourceChaptersState.Loaded
+    val metadataChapters = remember(richMeta) { richMeta?.chapters.orEmpty() }
+    val allChapters = if (explicitSourceActive) {
+        loadedSourceChapters?.let { loaded ->
+            val selection = loaded.selection
+            loaded.chapters.map { chapter -> chapter.toMangaChapterMeta(selection) }
+        }.orEmpty()
+    } else {
+        metadataChapters
+    }
+    val launchBinding = when (val state = chaptersState) {
+        is MangaSourceChaptersState.Loaded -> state.selection.binding
+        is MangaSourceChaptersState.Empty -> state.selection.binding
+        is MangaSourceChaptersState.Error -> state.selection.binding
+        is MangaSourceChaptersState.Restoring -> state.binding
+        is MangaSourceChaptersState.Unavailable -> state.binding
+        else -> effectiveSourceBinding
+    }
+
+    LaunchedEffect(manga.id, cover, effectiveSourceBinding) {
+        browser.updateManga(manga, cover)
+        val binding = effectiveSourceBinding
+        if (binding != null) browser.restore(binding) else browser.clear()
     }
     val mangaIdentity = remember(manga.id, effectiveSourceBinding) {
         MangaIdentity(mangaId = manga.id, sourceBinding = effectiveSourceBinding)
@@ -385,7 +431,6 @@ private fun MangaDetailsContent(
     }
 
     val volumes = remember(richMeta) { richMeta?.volumes.orEmpty() }
-    val allChapters = remember(richMeta) { richMeta?.chapters.orEmpty() }
     val logoUrl = richMeta?.logoUrl?.takeIf { it.isNotBlank() }
     var logoLoadError by remember(manga.id, logoUrl) { mutableStateOf(false) }
 
@@ -393,6 +438,7 @@ private fun MangaDetailsContent(
     var descending by remember(manga.id) { mutableStateOf(false) }
     var showGoToDialog by remember(manga.id) { mutableStateOf(false) }
     var goToInput by remember(manga.id) { mutableStateOf("") }
+    var showSourcePicker by remember(manga.id) { mutableStateOf(false) }
 
     val filteredChapters = remember(allChapters, chapterQuery, descending) {
         val q = chapterQuery.trim()
@@ -416,10 +462,14 @@ private fun MangaDetailsContent(
         }
     }
 
-    val resolvedChapterCount = listOfNotNull(
-        allChapters.size.takeIf { it > 0 },
-        manga.chapters?.takeIf { it > 0 },
-    ).maxOrNull()
+    val resolvedChapterCount = if (explicitSourceActive) {
+        allChapters.size
+    } else {
+        listOfNotNull(
+            allChapters.size.takeIf { it > 0 },
+            manga.chapters?.takeIf { it > 0 },
+        ).maxOrNull()
+    }
 
     val metaPieces = buildList {
         val volCount = manga.volumes ?: volumes.size.takeIf { it > 1 }
@@ -540,7 +590,9 @@ private fun MangaDetailsContent(
             }
         }
     }
-    val (readingButtonLabel, readingButtonChapter, readingButtonPage) = readingAction
+    val (readingButtonLabelBase, readingButtonChapter, readingButtonPage) = readingAction
+    val sourceNoChapters = explicitSourceActive && allChapters.isEmpty()
+    val readingButtonLabel = if (sourceNoChapters) "No chapters available" else readingButtonLabelBase
 
     if (showGoToDialog) {
         AlertDialog(
@@ -859,12 +911,15 @@ private fun MangaDetailsContent(
                     // Primary white pill Reading button: Read Ch. 1 / Resume Ch. X / Next Up • Ch. X
                     Button(
                         onClick = {
-                            onLaunchChapter(
-                                readingButtonChapter,
-                                readingButtonPage,
-                                effectiveSourceBinding,
-                            )
+                            if (!sourceNoChapters) {
+                                onLaunchChapter(
+                                    readingButtonChapter,
+                                    readingButtonPage,
+                                    launchBinding,
+                                )
+                            }
                         },
+                        enabled = !sourceNoChapters,
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,
@@ -887,164 +942,108 @@ private fun MangaDetailsContent(
                         )
                     }
 
-                    // Circular action buttons matching Monster DetailActionButtons exactly
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val actionTint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                        Surface(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .ambientLiquidGlass(
-                                    shape = CircleShape,
-                                    tint = actionTint,
-                                    fallback = actionTint,
+                    // Circular action buttons reusing the original Nuvio DetailIconAction styling/behavior
+                    val mangaActions = buildList {
+                        add(
+                            DetailSecondaryAction(
+                                label = if (isLibrarySaved) "Manage library lists" else "Save to library",
+                                icon = libraryActionPainter(isLibrarySaved),
+                                iconSize = if (isLibrarySaved) 24.dp else 22.dp,
+                                isActive = isLibrarySaved,
+                                onClick = openLibraryPicker,
+                            ),
+                        )
+                        add(
+                            DetailSecondaryAction(
+                                label = if (isMangaReadFlag) "Mark as unread" else "Mark as read",
+                                icon = rememberVectorPainter(
+                                    if (isMangaReadFlag) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                 ),
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clickable(onClick = openLibraryPicker),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlaylistAddCheckCircle,
-                                    contentDescription = if (isLibrarySaved) {
-                                        "Manage library lists"
+                                iconSize = 24.dp,
+                                isActive = isMangaReadFlag,
+                                onClick = {
+                                    toggleMangaRead(
+                                        identity = mangaIdentity,
+                                        name = mangaDisplayName,
+                                        poster = mangaCover,
+                                    )
+                                },
+                            ),
+                        )
+                        add(
+                            DetailSecondaryAction(
+                                label = "Sources",
+                                icon = rememberVectorPainter(Icons.Rounded.Extension),
+                                iconSize = 24.dp,
+                                onClick = { showSourcePicker = true },
+                            ),
+                        )
+                        if (onDownloadClick != null) {
+                            add(
+                                DetailSecondaryAction(
+                                    label = "Download chapters",
+                                    icon = rememberVectorPainter(Icons.Rounded.Download),
+                                    iconSize = 24.dp,
+                                    onClick = onDownloadClick,
+                                ),
+                            )
+                        }
+                        add(
+                            DetailSecondaryAction(
+                                label = "Refresh",
+                                icon = rememberVectorPainter(Icons.Rounded.Refresh),
+                                iconSize = 24.dp,
+                                onClick = {
+                                    if (chaptersState !is MangaSourceChaptersState.Idle) {
+                                        browser.refresh()
                                     } else {
-                                        "Save to library"
-                                    },
-                                    tint = if (isLibrarySaved) MaterialTheme.colorScheme.primary else Color.White,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .ambientLiquidGlass(
-                                    shape = CircleShape,
-                                    tint = actionTint,
-                                    fallback = actionTint,
-                                ),
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clickable(onClick = {
-                                        toggleMangaRead(
-                                            identity = mangaIdentity,
-                                            name = mangaDisplayName,
-                                            poster = mangaCover,
-                                        )
-                                    }),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Visibility,
-                                    contentDescription = if (isMangaReadFlag) {
-                                        "Mark as unread"
-                                    } else {
-                                        "Mark as read"
-                                    },
-                                    tint = if (isMangaReadFlag) MaterialTheme.colorScheme.primary else Color.White,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .ambientLiquidGlass(
-                                    shape = CircleShape,
-                                    tint = actionTint,
-                                    fallback = actionTint,
-                                ),
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clickable(onClick = onExtensionsClick),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Extension,
-                                    contentDescription = "Extensions",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .ambientLiquidGlass(
-                                    shape = CircleShape,
-                                    tint = actionTint,
-                                    fallback = actionTint,
-                                ),
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clickable(onClick = onRefresh),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Refresh",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
+                                        onRefresh()
+                                    }
+                                },
+                            ),
+                        )
                     }
+                    DetailIconActionRow(
+                        actions = mangaActions,
+                        preferredSize = 52.dp,
+                        preferredSpacing = 16.dp,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
                 }
             }
 
             // Anime-to-Manga Reading Progress Panel ("Where the Anime Left Off")
             val animeProgress = richMeta?.animeProgress
             if (animeProgress != null) {
-                item(key = "anime-left-off") {
-                    val matchedChapter = remember(allChapters, animeProgress.chapterNumber, animeProgress.chapterNumberLabel) {
-                        allChapters.firstOrNull { ch ->
-                            (ch.number != null && kotlin.math.abs(ch.number - animeProgress.chapterNumber) < 0.001) ||
-                                ch.numberLabel.equals(animeProgress.chapterNumberLabel, ignoreCase = true)
-                        }
+                val matchedChapter = remember(allChapters, animeProgress.chapterNumber, animeProgress.chapterNumberLabel) {
+                    allChapters.firstOrNull { ch ->
+                        (ch.number != null && kotlin.math.abs(ch.number - animeProgress.chapterNumber) < 0.001) ||
+                            ch.numberLabel.equals(animeProgress.chapterNumberLabel, ignoreCase = true)
                     }
-                    val targetChapter = matchedChapter ?: MangaChapterMeta(
-                        id = "anime-end-${animeProgress.chapterNumberLabel}",
-                        number = animeProgress.chapterNumber,
-                        numberLabel = animeProgress.chapterNumberLabel,
-                        volumeKey = "all",
-                        volumeLabel = null,
-                        title = "Chapter ${animeProgress.chapterNumberLabel}",
-                        releaseDate = animeProgress.animeYear?.toString(),
-                        description = null,
-                        thumbnailUrl = cover,
-                    )
-                    WhereAnimeLeftOffPanel(
-                        progress = animeProgress,
-                        chapterTitle = matchedChapter?.title?.takeIf {
-                            it.isNotBlank() && !it.equals("Chapter ${animeProgress.chapterNumberLabel}", ignoreCase = true)
-                        },
-                        onClick = { onLaunchChapter(targetChapter, 0, effectiveSourceBinding) },
-                        modifier = Modifier.padding(horizontal = side),
-                    )
+                }
+                // With an explicit source, never fabricate a chapter that the source does not list.
+                if (!explicitSourceActive || matchedChapter != null) {
+                    item(key = "anime-left-off") {
+                        val targetChapter = matchedChapter ?: MangaChapterMeta(
+                            id = "anime-end-${animeProgress.chapterNumberLabel}",
+                            number = animeProgress.chapterNumber,
+                            numberLabel = animeProgress.chapterNumberLabel,
+                            volumeKey = "all",
+                            volumeLabel = null,
+                            title = "Chapter ${animeProgress.chapterNumberLabel}",
+                            releaseDate = animeProgress.animeYear?.toString(),
+                            description = null,
+                            thumbnailUrl = cover,
+                        )
+                        WhereAnimeLeftOffPanel(
+                            progress = animeProgress,
+                            chapterTitle = matchedChapter?.title?.takeIf {
+                                it.isNotBlank() && !it.equals("Chapter ${animeProgress.chapterNumberLabel}", ignoreCase = true)
+                            },
+                            onClick = { onLaunchChapter(targetChapter, 0, launchBinding) },
+                            modifier = Modifier.padding(horizontal = side),
+                        )
+                    }
                 }
             }
 
@@ -1169,12 +1168,24 @@ private fun MangaDetailsContent(
                 }
             }
 
+            item(key = "source-status") {
+                SourceStatusRow(
+                    state = chaptersState,
+                    chapterCount = allChapters.size,
+                    onChangeSource = { showSourcePicker = true },
+                    onRetry = { browser.refresh() },
+                )
+            }
+
             // Chapter cards supporting Nuvio's Episode Cards display mode (Horizontal & List)
-            if (filteredChapters.isEmpty() && loadingMeta) {
-                item(key = "chapters-loading") {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Color.White)
-                    }
+            if (filteredChapters.isEmpty()) {
+                item(key = "chapters-state") {
+                    ChapterListState(
+                        state = chaptersState,
+                        isLoadingMeta = loadingMeta,
+                        onChooseSource = { showSourcePicker = true },
+                        onRetry = { browser.refresh() },
+                    )
                 }
             } else if (metaSettings.episodeCardStyle == MetaEpisodeCardStyle.Horizontal) {
                 item(key = "chapters-horizontal-row") {
@@ -1229,7 +1240,7 @@ private fun MangaDetailsContent(
                                         } else {
                                             0
                                         }
-                                        onLaunchChapter(chapter, startPage, effectiveSourceBinding)
+                                        onLaunchChapter(chapter, startPage, launchBinding)
                                     },
                                     onLongPress = { chapterForActions = chapter },
                                 )
@@ -1261,7 +1272,7 @@ private fun MangaDetailsContent(
                             } else {
                                 0
                             }
-                            onLaunchChapter(chapter, startPage, effectiveSourceBinding)
+                            onLaunchChapter(chapter, startPage, launchBinding)
                         },
                         onLongPress = { chapterForActions = chapter },
                     )
@@ -1454,6 +1465,15 @@ private fun MangaDetailsContent(
         pending = pendingTrackingRemoval,
         onPendingChange = { pendingTrackingRemoval = it },
     )
+
+    if (showSourcePicker) {
+        MangaSourcePicker(
+            browser = browser,
+            backdropUrl = heroImage,
+            onDismiss = { showSourcePicker = false },
+            onExtensionsClick = onExtensionsClick,
+        )
+    }
 }
 
 @Composable
@@ -2004,6 +2024,182 @@ internal fun MangaChapterCard(
                 trackColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f),
                 fillColor = MaterialTheme.colorScheme.primary,
             )
+        }
+    }
+}
+
+@Composable
+private fun SourceStatusRow(
+    state: MangaSourceChaptersState,
+    chapterCount: Int,
+    onChangeSource: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val selection = when (state) {
+        is MangaSourceChaptersState.Loading -> state.selection
+        is MangaSourceChaptersState.Loaded -> state.selection
+        is MangaSourceChaptersState.Empty -> state.selection
+        is MangaSourceChaptersState.Error -> state.selection
+        else -> null
+    }
+    val restoring = state as? MangaSourceChaptersState.Restoring
+    val unavailable = state as? MangaSourceChaptersState.Unavailable
+    val isBusy = state is MangaSourceChaptersState.Loading || restoring != null
+    val statusText = when (state) {
+        is MangaSourceChaptersState.Loading -> "Loading chapters…"
+        is MangaSourceChaptersState.Empty -> "No chapters found in this source"
+        is MangaSourceChaptersState.Error -> state.message
+        is MangaSourceChaptersState.Unavailable -> state.message
+        is MangaSourceChaptersState.Restoring -> "Restoring chapters…"
+        is MangaSourceChaptersState.Loaded -> "$chapterCount chapters"
+        MangaSourceChaptersState.Idle ->
+            "Showing metadata chapters. Choose a source for that source's exact list."
+    }
+    val titleText = when {
+        restoring != null -> "Restoring saved source"
+        unavailable != null -> "Saved source unavailable"
+        selection == null -> "Metadata chapters"
+        else -> "${selection.source.name} • ${selection.manga.title}"
+    }
+    val showChangeSource = state !is MangaSourceChaptersState.Error &&
+        state !is MangaSourceChaptersState.Unavailable &&
+        state !is MangaSourceChaptersState.Restoring &&
+        state !is MangaSourceChaptersState.Loading
+    val showRetry = state is MangaSourceChaptersState.Error ||
+        state is MangaSourceChaptersState.Unavailable
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.nuvio.spacing.screenHorizontal)
+            .chapterGlass(RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = if (selection == null && restoring == null && unavailable == null) {
+                    "Chapters"
+                } else {
+                    "Current source"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.62f),
+            )
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.7f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        when {
+            isBusy -> CircularProgressIndicator(
+                color = Color.White,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp),
+            )
+            showRetry -> FrostedFilterPill(label = "Retry", selected = false, onClick = onRetry)
+            else -> FrostedFilterPill(
+                label = "Change source",
+                selected = false,
+                onClick = onChangeSource,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChapterListState(
+    state: MangaSourceChaptersState,
+    isLoadingMeta: Boolean,
+    onChooseSource: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val restoring = state as? MangaSourceChaptersState.Restoring
+    val isSourceLoading = state is MangaSourceChaptersState.Loading || restoring != null
+    val message = when (state) {
+        MangaSourceChaptersState.Idle -> if (isLoadingMeta) "Loading chapters…" else "No chapters to display."
+        is MangaSourceChaptersState.Loading -> "Loading chapters…"
+        is MangaSourceChaptersState.Restoring -> "Restoring saved source…"
+        is MangaSourceChaptersState.Loaded -> "This source has no chapters to display."
+        is MangaSourceChaptersState.Empty -> "This source has no chapters."
+        is MangaSourceChaptersState.Error -> state.message
+        is MangaSourceChaptersState.Unavailable -> state.message
+    }
+    val showSpinner = isSourceLoading || (state == MangaSourceChaptersState.Idle && isLoadingMeta)
+    val showRetry = state is MangaSourceChaptersState.Error ||
+        state is MangaSourceChaptersState.Unavailable
+    val showChooseSource = state == MangaSourceChaptersState.Idle ||
+        state is MangaSourceChaptersState.Empty ||
+        state is MangaSourceChaptersState.Loaded ||
+        state is MangaSourceChaptersState.Error ||
+        state is MangaSourceChaptersState.Unavailable
+
+    FrostedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = if (state == MangaSourceChaptersState.Idle) "Chapters" else "Source chapters",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.72f),
+                textAlign = TextAlign.Center,
+            )
+            if (showSpinner) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
+            }
+            if (showRetry || showChooseSource) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (showRetry) {
+                        FrostedFilterPill(label = "Retry", selected = false, onClick = onRetry)
+                    }
+                    if (showChooseSource) {
+                        FrostedFilterPill(
+                            label = "Change source",
+                            selected = false,
+                            onClick = onChooseSource,
+                        )
+                    }
+                }
+            }
         }
     }
 }

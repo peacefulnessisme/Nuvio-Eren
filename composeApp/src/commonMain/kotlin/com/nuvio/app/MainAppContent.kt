@@ -62,6 +62,7 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.manga.Manga
 import com.nuvio.app.features.manga.MangaContentType
 import com.nuvio.app.features.manga.MangaDetailsScreen
 import com.nuvio.app.features.manga.MangaExtensionsScreen
@@ -71,6 +72,7 @@ import com.nuvio.app.features.manga.isMangaRead
 import com.nuvio.app.features.manga.mangaIdentity
 import com.nuvio.app.features.manga.sourceBinding
 import com.nuvio.app.features.manga.toggleMangaRead
+import com.nuvio.app.features.manga.toHeroMetaPreview
 import com.nuvio.app.features.manga.toMangaIdentity
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.sideInsetNavEntry
@@ -1914,6 +1916,19 @@ internal fun MainAppContent(
                                         MangaDetailRoute(mangaId = manga.id, title = manga.title.userPreferred),
                                     ) { launchSingleTop = true }
                                 },
+                                onMangaLongClick = { manga ->
+                                    val preview = manga.toHeroMetaPreview()
+                                    val libraryItem = LibraryRepository.savedItem(
+                                        preview.toMangaIdentity()?.libraryItemId ?: manga.id.toString(),
+                                        MangaContentType,
+                                    )
+                                    openPosterActions(
+                                        PosterActionTarget(
+                                            preview = preview,
+                                            libraryItem = libraryItem,
+                                        ),
+                                    )
+                                },
                                 onMangaExtensionsClick = {
                                     navController.navigate(MangaExtensionsRoute()) { launchSingleTop = true }
                                 },
@@ -2570,7 +2585,13 @@ internal fun MainAppContent(
                             ),
                             PosterZoomOverlayAction(
                                 icon = if (isWatched) Icons.Default.CheckCircle else Icons.Default.CheckCircleOutline,
-                                label = if (isWatched) {
+                                label = if (isMangaPoster) {
+                                    if (isWatched) {
+                                        stringResource(Res.string.hero_mark_unread)
+                                    } else {
+                                        stringResource(Res.string.hero_mark_read)
+                                    }
+                                } else if (isWatched) {
                                     stringResource(Res.string.hero_mark_unwatched)
                                 } else {
                                     stringResource(Res.string.hero_mark_watched)

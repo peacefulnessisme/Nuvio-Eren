@@ -269,9 +269,9 @@ object MangaMetadataService {
         }
     }
 
-    private fun formatChapterNumber(number: Double): String = numKey(number)
+    internal fun formatChapterNumber(number: Double): String = numKey(number)
 
-    private fun formatUploadDate(epochMs: Long): String? {
+    internal fun formatUploadDate(epochMs: Long): String? {
         if (epochMs <= 0L) return null
         val days = epochMs / 86_400_000L
         // Howard Hinnant civil-from-days algorithm (multiplatform, zero JVM deps).
