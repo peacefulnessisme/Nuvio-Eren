@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.onGloballyPositioned
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -66,6 +67,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,11 +77,14 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -258,6 +263,31 @@ fun MangaDetailsScreen(
     }
 }
 
+private const val MANGA_HERO_BLEND_FADE_IN_FRACTION = 0.42f
+private val MANGA_HERO_BLEND_FADE_OUT = 200.dp
+private const val MANGA_HERO_BLEND_PEAK_ALPHA = 0.96f
+
+/**
+ * Mirrors MetaDetailsScreen.detailHeroBlendBrush: a single smooth bump that is transparent
+ * above the hero, peaks at [MANGA_HERO_BLEND_PEAK_ALPHA] on the hero's bottom edge, and
+ * fades back to transparent over [MANGA_HERO_BLEND_FADE_OUT] below, so neither end of the
+ * blend band shows an edge.
+ */
+private fun mangaHeroBlendBrush(color: Color, peakFraction: Float): Brush {
+    val peak = peakFraction.coerceIn(0.01f, 0.99f)
+    val steps = 12
+    fun ease(t: Float) = t * t * t * (t * (t * 6f - 15f) + 10f)
+    val rampIn = Array(steps) { index ->
+        val t = index / steps.toFloat()
+        (t * peak) to color.copy(alpha = MANGA_HERO_BLEND_PEAK_ALPHA * ease(t))
+    }
+    val rampOut = Array(steps + 1) { index ->
+        val t = index / steps.toFloat()
+        (peak + t * (1f - peak)) to color.copy(alpha = MANGA_HERO_BLEND_PEAK_ALPHA * (1f - ease(t)))
+    }
+    return Brush.verticalGradient(colorStops = rampIn + rampOut)
+}
+
 @Composable
 private fun MangaDetailsContent(
     manga: MangaDetails,
@@ -365,6 +395,9 @@ private fun MangaDetailsContent(
         .map { it.toManga() }
 
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    var outerBoxTopPx by remember { mutableFloatStateOf(0f) }
+    var heroBottomPx by remember { mutableFloatStateOf(0f) }
     val topPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val fallbackFirstChapter = remember(manga.id, volumes, description, cover) {
@@ -515,7 +548,13 @@ private fun MangaDetailsContent(
         ?: MaterialTheme.colorScheme.background
     val cinematicGlassEnabled = backgroundMode == MetaScreenBackgroundMode.Cinematic
 
-    Box(Modifier.fillMaxSize().background(background)) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(background)
+            .onGloballyPositioned { coords ->
+                outerBoxTopPx = coords.localToGlobal(Offset.Zero).y
+            },
+    ) {
         when (backgroundMode) {
             MetaScreenBackgroundMode.Cinematic -> if (cinematicBackground) {
                 // Mirrors the original detail page cinematic background
@@ -531,6 +570,31 @@ private fun MangaDetailsContent(
             )
             MetaScreenBackgroundMode.Normal -> Unit
         }
+        if (backgroundMode.usesBackdropBackground) {
+            // Mirrors the original detail page hero-blend overlay
+            // (MetaDetailsScreen.kt: detailHeroBlendBrush / DETAIL_HERO_BLEND_FADE_OUT):
+            // peaks at 0.96 alpha on the hero bottom edge and fades out over 200dp, so
+            // the hero fade does not end in a hard step against the backdrop/content.
+            val blendColor = dominantBackdropColor.takeIf { dominantColorEnabled }
+                ?: MaterialTheme.colorScheme.background
+            val fadeInDp = 420.dp * MANGA_HERO_BLEND_FADE_IN_FRACTION
+            val fadeOutDp = MANGA_HERO_BLEND_FADE_OUT
+            val bandHeightDp = fadeInDp + fadeOutDp
+            val fadeInPx = with(density) { fadeInDp.toPx() }
+            val bandHeightPx = with(density) { bandHeightDp.toPx() }
+            val blendBrush = remember(blendColor, fadeInPx, bandHeightPx) {
+                mangaHeroBlendBrush(blendColor, fadeInPx / bandHeightPx)
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(bandHeightDp)
+                    .graphicsLayer {
+                        translationY = heroBottomPx - outerBoxTopPx - fadeInPx
+                    }
+                    .background(blendBrush),
+            )
+        }
         CompositionLocalProvider(
             LocalLiquidGlassBackdrop provides if (cinematicGlassEnabled) cinematicArtworkBackdrop else null,
         ) {
@@ -544,7 +608,12 @@ private fun MangaDetailsContent(
             ) {
                 // Full-bleed hero with poster + official title logo + meta + ratings (matching Vagabond reference)
                 item(key = "hero") {
-                    Box(Modifier.fillMaxWidth().height(420.dp)) {
+                    Box(
+                        Modifier.fillMaxWidth().height(420.dp)
+                            .onGloballyPositioned { coords ->
+                                heroBottomPx = coords.localToGlobal(Offset(0f, coords.size.height)).y
+                            },
+                    ) {
                         if (heroImage != null) {
                             AsyncImage(
                                 model = heroImage,
